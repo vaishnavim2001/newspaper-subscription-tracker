@@ -7,7 +7,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const { createClient } = require("redis");
 const crypto = require("crypto");
-
+const cookieParser = require("cookie-parser");
 const app = express();
 const PORT = 5000;
 
@@ -26,8 +26,15 @@ redisClient.on("error", (error) => {
   console.log("Redis Client Error: ", error);
 });
 
-app.use(cors());
+app.use(
+  cors({
+    origin: "http://localhost:5173",
+    credentials: true,
+  }),
+);
+
 app.use(express.json());
+app.use(cookieParser());
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"];
@@ -166,10 +173,17 @@ app.post("/api/auth/login", async (req, res) => {
       EX: 7 * 24 * 60 * 60,
     });
 
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: false,
+      sameSite: "lax",
+      path: "/api/auth",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
     res.json({
       message: "Login successful",
       accessToken,
-      refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -187,7 +201,7 @@ app.post("/api/auth/login", async (req, res) => {
 
 app.post("/api/auth/refresh", async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = req.cookies.refreshToken;
 
     if (!refreshToken) {
       return res.status(401).json({
@@ -247,20 +261,23 @@ app.post("/api/auth/refresh", async (req, res) => {
 
 app.post("/api/auth/logout", async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = req.cookies.refreshToken;
 
-    if (!refreshToken) {
-      return res.status(401).json({
-        error: "Refresh token required",
-      });
+    if (refreshToken) {
+      const refreshTokenHash = crypto
+        .createHash("sha256")
+        .update(refreshToken)
+        .digest("hex");
+
+      await redisClient.del(`refresh:${refreshTokenHash}`);
     }
 
-    const refreshTokenHash = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
-
-    await redisClient.del(`refresh:${refreshTokenHash}`);
+    res.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: false,
+      sameSite: "lax",
+      path: "/api/auth",
+    });
 
     res.json({
       message: "Logout successful",
@@ -269,6 +286,34 @@ app.post("/api/auth/logout", async (req, res) => {
     console.log("Error logging out:", error);
     res.status(500).json({
       error: "Failed to logout",
+    });
+  }
+});
+
+// Return the currently authenticated user's information.
+app.get("/api/auth/me", authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, email, role, apartment_id
+       FROM users
+       WHERE id = $1`,
+      [req.user.userId],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: "User not found",
+      });
+    }
+
+    res.json({
+      user: result.rows[0],
+    });
+  } catch (error) {
+    console.log("Error fetching current user:", error);
+
+    res.status(500).json({
+      error: "Failed to fetch current user",
     });
   }
 });

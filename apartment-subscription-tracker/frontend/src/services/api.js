@@ -1,17 +1,13 @@
+
 import axios from "axios";
 
 let accessToken = null;
-let refreshToken = null;
 let onAuthenticationFailure = null;
 let refreshPromise = null;
 
-// Allows AuthContext to update the tokens used by Axios.
+// Allows AuthContext to update the access token used by Axios.
 export function setAccessToken(token) {
   accessToken = token;
-}
-
-export function setRefreshToken(token) {
-  refreshToken = token;
 }
 
 export function setAuthenticationFailureHandler(handler) {
@@ -25,6 +21,7 @@ const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
+  withCredentials: true,
 });
 
 // Attach the current access token to outgoing API requests.
@@ -41,18 +38,13 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
     const isExpiredAccessToken =
       error.response?.status === 403 &&
       error.response?.data?.error === "Invalid or expired access token";
 
     // Only refresh for an expired access token, and retry once.
     if (!originalRequest || !isExpiredAccessToken || originalRequest._retry) {
-      return Promise.reject(error);
-    }
-
-    // We cannot refresh without a refresh token.
-    if (!refreshToken) {
-      onAuthenticationFailure?.();
       return Promise.reject(error);
     }
 
@@ -65,8 +57,9 @@ api.interceptors.response.use(
         refreshPromise = axios
           .post(
             `${baseURL}/auth/refresh`,
-            { refreshToken },
+            {},
             {
+              withCredentials: true,
               headers: { "Content-Type": "application/json" },
             },
           )
@@ -89,7 +82,6 @@ api.interceptors.response.use(
     } catch (refreshError) {
       // Refresh failed: clear local authentication state.
       setAccessToken(null);
-      setRefreshToken(null);
       onAuthenticationFailure?.();
 
       return Promise.reject(refreshError);

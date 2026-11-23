@@ -58,7 +58,11 @@ function Home() {
 }
 
 function App() {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) {
+    return <p>Restoring your session...</p>;
+  }
 
   return (
     <BrowserRouter>
