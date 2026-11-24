@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Link,
+} from "react-router-dom";
 import api from "./services/api";
 import Login from "./pages/Login";
+import AdminRegistrations from "./pages/AdminRegistrations";
 import { useAuth } from "./context/useAuth.js";
 
 function Home() {
@@ -36,6 +43,15 @@ function Home() {
       {user && (
         <>
           <p>Logged in as {user.email}</p>
+
+          {user.role === "admin" && (
+            <p>
+              <Link to="/admin/registrations">
+                Manage Registrations
+              </Link>
+            </p>
+          )}
+
           <button onClick={handleLogout}>Log out</button>
         </>
       )}
@@ -71,9 +87,21 @@ function App() {
           path="/login"
           element={user ? <Navigate to="/" replace /> : <Login />}
         />
+
         <Route
           path="/"
           element={user ? <Home /> : <Navigate to="/login" replace />}
+        />
+
+        <Route
+          path="/admin/registrations"
+          element={
+            user?.role === "admin" ? (
+              <AdminRegistrations />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
         />
       </Routes>
     </BrowserRouter>

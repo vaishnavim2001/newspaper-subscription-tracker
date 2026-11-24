@@ -36,7 +36,7 @@ app.use(
 app.use(express.json());
 app.use(cookieParser());
 
-function authenticateToken(req, res, next) {
+async function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
 
@@ -46,16 +46,50 @@ function authenticateToken(req, res, next) {
     });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET, (error, user) => {
-    if (error) {
+  let tokenUser;
+
+  try {
+    tokenUser = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (error) {
+    return res.status(403).json({
+      error: "Invalid or expired access token",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT id, role, apartment_id, approval_status
+       FROM users
+       WHERE id = $1`,
+      [tokenUser.userId],
+    );
+
+    if (
+      result.rows.length === 0 ||
+      result.rows[0].approval_status !== "approved"
+    ) {
       return res.status(403).json({
-        error: "Invalid or expired access token",
+        error: "Account is not approved or no longer exists",
       });
     }
 
-    req.user = user;
+    const currentUser = result.rows[0];
+
+    // Use current database values rather than potentially stale JWT values.
+    req.user = {
+      ...tokenUser,
+      userId: currentUser.id,
+      role: currentUser.role,
+      apartmentId: currentUser.apartment_id,
+    };
+
     next();
-  });
+  } catch (error) {
+    console.error("Error authenticating user:", error);
+    return res.status(500).json({
+      error: "Failed to authenticate user",
+    });
+  }
 }
 
 function authorizeRoles(...allowedRoles) {
@@ -79,7 +113,7 @@ function authorizeApartment(req, res, next) {
 
   if (
     req.user.role === "resident" &&
-    req.user.apartmentId === requestedApartmentId
+    Number(req.user.apartmentId) === requestedApartmentId
   ) {
     return next();
   }
@@ -92,18 +126,38 @@ app.get("/", (req, res) => {
   });
 });
 
-app.get("/api/redis-test", async (req, res) => {
+app.get(
+  "/api/redis-test",
+  authenticateToken,
+  authorizeRoles("admin"),
+  async (req, res) => {
+    try {
+      await redisClient.set("test_key", "Hello from Redis!");
+      const value = await redisClient.get("test_key");
+      res.json({
+        message: "Redis is working!",
+        value: value,
+      });
+    } catch (error) {
+      console.log("Redis test error:", error);
+      res.status(500).json({
+        error: "Redis test failed",
+      });
+    }
+  },
+);
+
+// Public apartment list used by the resident registration form.
+app.get("/api/public/apartments", async (req, res) => {
   try {
-    await redisClient.set("test_key", "Hello from Redis!");
-    const value = await redisClient.get("test_key");
-    res.json({
-      message: "Redis is working!",
-      value: value,
-    });
+    const result = await pool.query(
+      "SELECT id, unit_number, floor FROM apartments ORDER BY floor, unit_number"
+    );
+    res.json(result.rows);
   } catch (error) {
-    console.log("Redis test error:", error);
+    console.error("Error fetching public apartments:", error);
     res.status(500).json({
-      error: "Redis test failed",
+      error: "Failed to fetch apartments",
     });
   }
 });
@@ -132,8 +186,8 @@ app.post("/api/auth/login", async (req, res) => {
     const result = await pool.query(
       `SELECT *
        FROM users
-       WHERE email = $1`,
-      [email],
+       WHERE LOWER(TRIM(email)) = $1`,
+      [String(email || "").trim().toLowerCase()],
     );
 
     if (result.rows.length === 0) {
@@ -149,6 +203,19 @@ app.post("/api/auth/login", async (req, res) => {
     if (!passwordMatch) {
       return res.status(401).json({
         error: "Invalid email or password",
+      });
+    }
+
+    // Only administrator-approved accounts may log in.
+    if (user.approval_status === "pending") {
+      return res.status(403).json({
+        error: "Your registration is awaiting admin approval.",
+      });
+    }
+
+    if (user.approval_status === "rejected") {
+      return res.status(403).json({
+        error: "Your registration was rejected. Please contact the administrator.",
       });
     }
 
@@ -223,15 +290,28 @@ app.post("/api/auth/refresh", async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT id, email, role, apartment_id
+      `SELECT id, email, role, apartment_id, approval_status
        FROM users
        WHERE id = $1`,
       [userId],
     );
 
-    if (result.rows.length === 0) {
+    if (
+      result.rows.length === 0 ||
+      result.rows[0].approval_status !== "approved"
+    ) {
+      // Invalidate the refresh token for missing or unapproved accounts.
+      await redisClient.del(`refresh:${refreshTokenHash}`);
+
+      res.clearCookie("refreshToken", {
+        httpOnly: true,
+        secure: false,
+        sameSite: "lax",
+        path: "/api/auth",
+      });
+
       return res.status(403).json({
-        error: "User not found",
+        error: "Account is not approved or no longer exists",
       });
     }
 
@@ -387,6 +467,7 @@ app.get(
 app.patch(
   "/api/subscriptions/:id/cancel",
   authenticateToken,
+  authorizeRoles("admin", "resident"),
   async (req, res) => {
     try {
       const subscriptionId = Number(req.params.id);
@@ -414,7 +495,7 @@ app.patch(
 
       if (
         req.user.role === "resident" &&
-        req.user.apartmentId !== subscriptionApartmentId
+        Number(req.user.apartmentId) !== Number(subscriptionApartmentId)
       ) {
         return res.status(403).json({
           error: "You can only cancel subscriptions for your own apartment",
@@ -444,7 +525,11 @@ app.patch(
   },
 );
 
-app.post("/api/subscriptions", authenticateToken, async (req, res) => {
+app.post(
+  "/api/subscriptions",
+  authenticateToken,
+  authorizeRoles("admin", "resident"),
+  async (req, res) => {
   try {
     const { apartment_id, publication_id, start_date } = req.body;
 
@@ -456,7 +541,7 @@ app.post("/api/subscriptions", authenticateToken, async (req, res) => {
 
     if (
       req.user.role === "resident" &&
-      req.user.apartmentId !== Number(apartment_id)
+      Number(req.user.apartmentId) !== Number(apartment_id)
     ) {
       return res.status(403).json({
         error: "You can only create subscriptions for your own apartment",
@@ -644,59 +729,198 @@ app.patch(
   },
 );
 
-// Registration endpoint
+// Public resident registration endpoint.
+// New accounts must be approved by an administrator before login.
 app.post("/api/auth/register", async (req, res) => {
   try {
     const { email, password, apartment_id } = req.body;
 
-    if (!email || !password || !apartment_id) {
+    const normalizedEmail =
+      typeof email === "string" ? email.trim().toLowerCase() : "";
+    const apartmentId = Number(apartment_id);
+
+    if (!normalizedEmail || !password || !apartment_id) {
       return res.status(400).json({
-        error: "Email, password and apartment required",
+        error: "Email, password and apartment are required.",
       });
     }
 
-    const role = "resident";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({
+        error: "Please provide a valid email address.",
+      });
+    }
 
-    const existingUser = await pool.query(
-      `
-      SELECT id
-      FROM users
-      WHERE email = $1`,
-      [email],
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({
+        error: "Password must be at least 8 characters long.",
+      });
+    }
+
+    if (!Number.isInteger(apartmentId) || apartmentId <= 0) {
+      return res.status(400).json({
+        error: "Please select a valid apartment.",
+      });
+    }
+
+    const apartmentResult = await pool.query(
+      "SELECT id FROM apartments WHERE id = $1",
+      [apartmentId],
     );
 
-    if (existingUser.rows.length > 0) {
-      return res.status(409).json({
-        error: "User with this email already exists",
+    if (apartmentResult.rows.length === 0) {
+      return res.status(400).json({
+        error: "The selected apartment does not exist.",
       });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
 
     const result = await pool.query(
-      `
-      INSERT INTO users (
+      `INSERT INTO users (
         email,
         password_hash,
         role,
-        apartment_id)
-      VALUES ($1, $2, $3, $4)
-      RETURNING id, email, role, apartment_id;
-        `,
-      [email, passwordHash, role, apartment_id],
+        apartment_id,
+        approval_status
+      )
+      VALUES ($1, $2, 'resident', $3, 'pending')
+      RETURNING id, email, role, apartment_id, approval_status`,
+      [normalizedEmail, passwordHash, apartmentId],
     );
 
-    res.status(201).json({
-      message: "User registered successfully",
+    return res.status(201).json({
+      message: "Registration submitted. Your account is awaiting admin approval.",
       user: result.rows[0],
     });
   } catch (error) {
-    console.log("Error registering user", error);
-    res.status(500).json({
-      error: "Failed to register user",
+    if (error.code === "23505") {
+      return res.status(409).json({
+        error: "An account with this email already exists.",
+      });
+    }
+
+    console.error("Error registering user:", error);
+    return res.status(500).json({
+      error: "Failed to register user.",
     });
   }
 });
+
+// Admin: view resident registrations awaiting approval.
+app.get(
+  "/api/admin/registrations/pending",
+  authenticateToken,
+  authorizeRoles("admin"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT
+           users.id,
+           users.email,
+           users.apartment_id,
+           apartments.unit_number,
+           apartments.floor
+         FROM users
+         JOIN apartments ON apartments.id = users.apartment_id
+         WHERE users.role = 'resident'
+           AND users.approval_status = 'pending'
+         ORDER BY users.id`,
+      );
+
+      res.json(result.rows);
+    } catch (error) {
+      console.error("Error fetching pending registrations:", error);
+      res.status(500).json({
+        error: "Failed to fetch pending registrations",
+      });
+    }
+  },
+);
+
+// Admin: approve a pending resident registration.
+app.patch(
+  "/api/admin/registrations/:id/approve",
+  authenticateToken,
+  authorizeRoles("admin"),
+  async (req, res) => {
+    try {
+      const userId = Number(req.params.id);
+
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: "Invalid user ID" });
+      }
+
+      const result = await pool.query(
+        `UPDATE users
+         SET approval_status = 'approved'
+         WHERE id = $1
+           AND role = 'resident'
+           AND approval_status = 'pending'
+         RETURNING id, email, role, apartment_id, approval_status`,
+        [userId],
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          error: "Pending resident registration not found",
+        });
+      }
+
+      res.json({
+        message: "Resident registration approved",
+        user: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Error approving registration:", error);
+      res.status(500).json({
+        error: "Failed to approve registration",
+      });
+    }
+  },
+);
+
+// Admin: reject a pending resident registration.
+app.patch(
+  "/api/admin/registrations/:id/reject",
+  authenticateToken,
+  authorizeRoles("admin"),
+  async (req, res) => {
+    try {
+      const userId = Number(req.params.id);
+
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: "Invalid user ID" });
+      }
+
+      const result = await pool.query(
+        `UPDATE users
+         SET approval_status = 'rejected'
+         WHERE id = $1
+           AND role = 'resident'
+           AND approval_status = 'pending'
+         RETURNING id, email, role, apartment_id, approval_status`,
+        [userId],
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          error: "Pending resident registration not found",
+        });
+      }
+
+      res.json({
+        message: "Resident registration rejected",
+        user: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Error rejecting registration:", error);
+      res.status(500).json({
+        error: "Failed to reject registration",
+      });
+    }
+  },
+);
 
 // Endpoint to view list of users
 app.get(
