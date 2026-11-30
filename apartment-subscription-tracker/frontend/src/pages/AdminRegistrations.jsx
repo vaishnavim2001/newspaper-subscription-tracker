@@ -1,150 +1,78 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import api from "../services/api";
+import { Alert, Badge, EmptyState, Modal, Spinner } from "../components/UI.jsx";
 
-function AdminRegistrations() {
+export default function AdminRegistrations() {
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [confirm, setConfirm] = useState(null);
 
-  // Load pending registrations when the page first opens.
-  useEffect(() => {
-    let isActive = true;
-
-    api
-      .get("/admin/registrations/pending")
-      .then((response) => {
-        if (isActive) {
-          setRegistrations(response.data);
-        }
-      })
-      .catch((error) => {
-        if (isActive) {
-          setError(
-            error.response?.data?.error ||
-              "Could not load pending registrations.",
-          );
-        }
-      })
-      .finally(() => {
-        if (isActive) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      isActive = false;
-    };
-  }, []);
-
-  // Reload the list after an administrator makes a decision.
   const fetchRegistrations = async () => {
     setLoading(true);
     setError("");
-
     try {
       const response = await api.get("/admin/registrations/pending");
       setRegistrations(response.data);
-    } catch (error) {
-      setError(
-        error.response?.data?.error ||
-          "Could not load pending registrations.",
-      );
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Could not load pending registrations.");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDecision = async (registrationId, decision) => {
-    setProcessingId(registrationId);
+  useEffect(() => { fetchRegistrations(); }, []);
+
+  const handleDecision = async () => {
+    if (!confirm) return;
+    setProcessingId(confirm.id);
     setError("");
     setMessage("");
-
     try {
-      await api.patch(
-        `/admin/registrations/${registrationId}/${decision}`,
-      );
-
-      setMessage(
-        decision === "approve"
-          ? "Resident registration approved successfully."
-          : "Resident registration rejected successfully.",
-      );
-
+      await api.patch(`/admin/registrations/${confirm.id}/${confirm.decision}`);
+      setMessage(confirm.decision === "approve" ? "Resident registration approved." : "Resident registration rejected.");
+      setConfirm(null);
       await fetchRegistrations();
-    } catch (error) {
-      setError(
-        error.response?.data?.error ||
-          "Could not update this registration.",
-      );
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || "Could not update this registration.");
     } finally {
       setProcessingId(null);
     }
   };
 
   return (
-    <main className="admin-registrations">
-      <h1>Apartment Subscription Tracker</h1>
-
-      <p>
-        <Link to="/">Back to Dashboard</Link>
-      </p>
-
-      <h2>Pending Resident Registrations</h2>
-
-      <p>Review new resident accounts before granting access.</p>
-
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
-
-      {loading ? (
-        <p>Loading registrations...</p>
-      ) : registrations.length === 0 ? (
-        <p>There are no pending registrations.</p>
+    <div>
+      <div className="page-heading"><div><p className="eyebrow">ACCOUNT ADMINISTRATION</p><h1>Registrations</h1><p>Review and approve new resident accounts.</p></div></div>
+      <Alert type="success">{message}</Alert>
+      <Alert>{error}</Alert>
+      {loading ? <Spinner label="Loading registrations..." /> : registrations.length === 0 ? (
+        <EmptyState title="No pending registrations" text="New resident requests will appear here." />
       ) : (
-        <div className="registration-list">
-          {registrations.map((registration) => (
-            <article
-              className="registration-card"
-              key={registration.id}
-            >
-              <div>
-                <h3>{registration.email}</h3>
-                <p>Apartment: {registration.unit_number}</p>
-                <p>Floor: {registration.floor}</p>
-              </div>
-
-              <div className="registration-actions">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDecision(registration.id, "approve")
-                  }
-                  disabled={processingId !== null}
-                >
-                  {processingId === registration.id
-                    ? "Processing..."
-                    : "Approve"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDecision(registration.id, "reject")
-                  }
-                  disabled={processingId !== null}
-                >
-                  Reject
-                </button>
-              </div>
-            </article>
-          ))}
+        <div className="card">
+          <div className="table-wrap">
+            <table><thead><tr><th>Email</th><th>Apartment</th><th>Floor</th><th>Status</th><th className="align-right">Actions</th></tr></thead>
+              <tbody>{registrations.map((registration) => (
+                <tr key={registration.id}>
+                  <td><strong>{registration.email}</strong></td>
+                  <td>{registration.unit_number}</td><td>{registration.floor}</td>
+                  <td><Badge tone="warning">Pending</Badge></td>
+                  <td><div className="table-actions">
+                    <button className="button button-primary button-small" disabled={processingId !== null} onClick={() => setConfirm({ ...registration, decision: "approve" })}>Approve</button>
+                    <button className="button button-danger-ghost button-small" disabled={processingId !== null} onClick={() => setConfirm({ ...registration, decision: "reject" })}>Reject</button>
+                  </div></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
         </div>
       )}
-    </main>
+      <Modal open={Boolean(confirm)} title={`${confirm?.decision === "approve" ? "Approve" : "Reject"} registration?`} onClose={() => setConfirm(null)}
+        footer={<><button className="button button-secondary" onClick={() => setConfirm(null)}>Cancel</button><button className={`button ${confirm?.decision === "reject" ? "button-danger" : "button-primary"}`} onClick={handleDecision} disabled={processingId !== null}>{processingId ? "Processing..." : confirm?.decision === "approve" ? "Approve" : "Reject"}</button></>}
+      >
+        <p>{confirm?.email} will be {confirm?.decision === "approve" ? "granted access" : "marked as rejected"}.</p>
+      </Modal>
+    </div>
   );
 }
-
-export default AdminRegistrations;
