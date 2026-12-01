@@ -960,4 +960,15 @@ async function startServer() {
   }
 }
 
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = {
+  app,
+  pool,
+  redisClient,
+  startServer,
+};
+
 startServer();
