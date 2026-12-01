@@ -159,6 +159,17 @@ npm run dev
 
 ---
 
+## Vendor Role Database Migration
+
+Apply the vendor migration to the same PostgreSQL database configured by the backend. Set these shell variables to the corresponding values in `apartment-subscription-tracker/backend/.env` first; `psql` will prompt for the database password if needed.
+
+```bash
+psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -p "$DB_PORT" \
+  -f apartment-subscription-tracker/backend/migrations/002_add_vendor_role.sql
+```
+
+The migration is additive and idempotent: it adds vendor role support, publication ownership and catalog fields, indexes, and constraints without deleting existing records. Rollback requires a deliberate schema review because PostgreSQL migrations for this project do not currently include an inverse drop script.
+
 ## Future Improvements
 
 * Redis-based caching

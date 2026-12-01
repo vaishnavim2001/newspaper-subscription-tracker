@@ -15,6 +15,8 @@ export default function AdminOverview() {
   }, []);
   if (loading) return <Spinner label="Loading overview..." />;
   const residents = data.users.filter((user) => user.role === "resident");
+  const pendingResidents = data.pending.filter((item) => item.role === "resident");
+  const pendingVendors = data.pending.filter((item) => item.role === "vendor");
   return (
     <div>
       <div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Overview</h1><p>Monitor residents, apartments, publications, and registrations.</p></div></div>
@@ -27,8 +29,12 @@ export default function AdminOverview() {
       </div>
       <div className="dashboard-grid">
         <section className="card">
-          <div className="card-header"><div><h2>Recent registrations</h2><p>Latest requests awaiting approval</p></div><Link className="text-link" to="/admin/registrations">View all</Link></div>
-          {data.pending.length === 0 ? <p className="muted padded">No pending registrations.</p> : <div className="list">{data.pending.slice(0, 5).map((item) => <div className="list-row" key={item.id}><div className="avatar avatar-small">{item.email.charAt(0).toUpperCase()}</div><div className="list-copy"><strong>{item.email}</strong><span>Apartment {item.unit_number}, Floor {item.floor}</span></div><Badge tone="warning">Pending</Badge></div>)}</div>}
+        <div className="card-header"><div><h2>Resident requests</h2><p>Residents awaiting approval</p></div><Link className="text-link" to="/admin/registrations">Review</Link></div>
+        {pendingResidents.length === 0 ? <p className="muted padded">No pending resident requests.</p> : <div className="list">{pendingResidents.slice(0, 5).map((item) => <div className="list-row" key={item.id}><div className="avatar avatar-small">{item.email.charAt(0).toUpperCase()}</div><div className="list-copy"><strong>{item.email}</strong><span>Apartment {item.unit_number}, Floor {item.floor}</span></div><Badge tone="warning">Pending</Badge></div>)}</div>}
+        </section>
+        <section className="card">
+        <div className="card-header"><div><h2>Vendor requests</h2><p>Vendors awaiting approval</p></div><Link className="text-link" to="/admin/registrations">Review</Link></div>
+        {pendingVendors.length === 0 ? <p className="muted padded">No pending vendor requests.</p> : <div className="list">{pendingVendors.slice(0, 5).map((item) => <div className="list-row" key={item.id}><div className="avatar avatar-small">{item.email.charAt(0).toUpperCase()}</div><div className="list-copy"><strong>{item.email}</strong><span>Vendor account request</span></div><Badge tone="warning">Pending</Badge></div>)}</div>}
         </section>
         <section className="card">
           <div className="card-header"><div><h2>Apartment inventory</h2><p>Registered apartment units</p></div><Link className="text-link" to="/admin/apartments">Manage</Link></div>

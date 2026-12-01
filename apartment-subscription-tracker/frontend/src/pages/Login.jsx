@@ -10,6 +10,7 @@ export default function Login({ initialMode = "login" }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [apartmentId, setApartmentId] = useState("");
+  const [registrationRole, setRegistrationRole] = useState("resident");
   const [apartments, setApartments] = useState([]);
   const [apartmentsLoaded, setApartmentsLoaded] = useState(false);
   const [loadingApartments, setLoadingApartments] = useState(false);
@@ -50,7 +51,7 @@ export default function Login({ initialMode = "login" }) {
     if (!password) return "Password is required.";
     if (mode === "register" && password.length < 8) return "Password must be at least 8 characters.";
     if (mode === "register" && password !== confirmPassword) return "Passwords do not match.";
-    if (mode === "register" && !apartmentId) return "Select an apartment.";
+    if (mode === "register" && registrationRole === "resident" && !apartmentId) return "Select an apartment.";
     return "";
   };
 
@@ -67,12 +68,13 @@ export default function Login({ initialMode = "login" }) {
     try {
       if (mode === "login") {
         const data = await login(email.trim(), password);
-        navigate(data.user.role === "admin" ? "/admin" : "/resident", { replace: true });
+        navigate(data.user.role === "admin" ? "/admin" : data.user.role === "vendor" ? "/vendor" : "/resident", { replace: true });
       } else {
         const response = await api.post("/auth/register", {
           email: email.trim(),
           password,
-          apartment_id: Number(apartmentId),
+          role: registrationRole,
+          apartment_id: registrationRole === "resident" ? Number(apartmentId) : null,
         });
         setSuccess(response.data.message);
         setEmail("");
@@ -101,8 +103,8 @@ export default function Login({ initialMode = "login" }) {
       <section className="auth-panel">
         <div className="auth-card">
           <div className="auth-heading">
-            <p className="eyebrow">{mode === "login" ? "WELCOME BACK" : "NEW RESIDENT"}</p>
-            <h2>{mode === "login" ? "Sign in to your account" : "Create resident account"}</h2>
+            <p className="eyebrow">{mode === "login" ? "WELCOME BACK" : "NEW ACCOUNT"}</p>
+            <h2>{mode === "login" ? "Sign in to your account" : "Create an account"}</h2>
           </div>
           <Alert type="success">{success}</Alert>
           <Alert>{error}</Alert>
@@ -116,17 +118,26 @@ export default function Login({ initialMode = "login" }) {
               <>
                 <PasswordField id="confirmPassword" label="Confirm password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Re-enter your password" />
                 <div className="field">
-                  <label htmlFor="apartment">Apartment</label>
-                  {loadingApartments ? <Spinner label="Loading apartments..." /> : (
-                    <select id="apartment" value={apartmentId} onChange={(event) => setApartmentId(event.target.value)}>
-                      <option value="">Choose your apartment</option>
-                      {apartments.map((apartment) => (
-                        <option key={apartment.id} value={apartment.id}>Apartment {apartment.unit_number} - Floor {apartment.floor}</option>
-                      ))}
-                    </select>
-                  )}
-                  {apartmentsLoaded && apartments.length === 0 && <button className="text-button" type="button" onClick={showRegistration}>Retry loading apartments</button>}
+                  <label htmlFor="registration-role">Account type</label>
+                  <select id="registration-role" value={registrationRole} onChange={(event) => setRegistrationRole(event.target.value)}>
+                    <option value="resident">Resident</option>
+                    <option value="vendor">Vendor</option>
+                  </select>
                 </div>
+                {registrationRole === "resident" && (
+                  <div className="field">
+                    <label htmlFor="apartment">Apartment</label>
+                    {loadingApartments ? <Spinner label="Loading apartments..." /> : (
+                      <select id="apartment" value={apartmentId} onChange={(event) => setApartmentId(event.target.value)}>
+                        <option value="">Choose your apartment</option>
+                        {apartments.map((apartment) => (
+                          <option key={apartment.id} value={apartment.id}>Apartment {apartment.unit_number} - Floor {apartment.floor}</option>
+                        ))}
+                      </select>
+                    )}
+                    {apartmentsLoaded && apartments.length === 0 && <button className="text-button" type="button" onClick={showRegistration}>Retry loading apartments</button>}
+                  </div>
+                )}
               </>
             )}
             <button className="button button-primary button-block" type="submit" disabled={loading}>
@@ -135,7 +146,7 @@ export default function Login({ initialMode = "login" }) {
           </form>
           <p className="auth-switch">
             {mode === "login" ? "New to the app?" : "Already have an account?"}
-            {mode === "login" ? <button type="button" onClick={showRegistration}>Create resident account</button> : <button type="button" onClick={showLogin}>Sign in</button>}
+            {mode === "login" ? <button type="button" onClick={showRegistration}>Create an account</button> : <button type="button" onClick={showLogin}>Sign in</button>}
           </p>
         </div>
       </section>

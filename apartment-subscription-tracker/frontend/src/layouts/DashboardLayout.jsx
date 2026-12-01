@@ -24,7 +24,13 @@ export default function DashboardLayout({ role, children }) {
     ["Billing", "/resident/billing", "card"],
     ["Account", "/resident/account", "users"],
   ];
-  const links = role === "admin" ? adminLinks : residentLinks;
+  const vendorLinks = [
+    ["Overview", "/vendor", "grid"],
+    ["My Publications", "/vendor/publications", "newspaper"],
+    ["Subscription Analytics", "/vendor/analytics", "card"],
+    ["Profile", "/vendor/account", "users"],
+  ];
+  const links = role === "admin" ? adminLinks : role === "vendor" ? vendorLinks : residentLinks;
 
   const handleLogout = async () => {
     await logout();
@@ -37,7 +43,7 @@ export default function DashboardLayout({ role, children }) {
         <div className="brand"><div className="brand-mark"><Icon name="newspaper" /></div><div><strong>Apartment</strong><span>Subscription Tracker</span></div></div>
         <nav className="side-nav" aria-label="Primary navigation">
           {links.map(([label, to, icon]) => (
-            <NavLink key={to} to={to} end={to === "/admin" || to === "/resident"} onClick={() => setOpen(false)}>
+            <NavLink key={to} to={to} end={to === "/admin" || to === "/resident" || to === "/vendor"} onClick={() => setOpen(false)}>
               <Icon name={icon} /><span>{label}</span>
             </NavLink>
           ))}
@@ -48,7 +54,7 @@ export default function DashboardLayout({ role, children }) {
       <div className="dashboard-main">
         <header className="topbar">
           <button className="mobile-menu" type="button" onClick={() => setOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button>
-          <div className="topbar-title">{role === "admin" ? "Administrator" : "Resident"} portal</div>
+          <div className="topbar-title">{role === "admin" ? "Administrator" : role === "vendor" ? "Vendor" : "Resident"} portal</div>
           <div className="account-menu">
             <div className="avatar">{user?.email?.charAt(0).toUpperCase() || "U"}</div>
             <div className="account-copy"><strong>{user?.email || "Account"}</strong><span>{role}</span></div>

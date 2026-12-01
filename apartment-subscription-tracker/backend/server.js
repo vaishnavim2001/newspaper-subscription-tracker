@@ -548,6 +548,16 @@ app.post(
       });
     }
 
+    const publicationResult = await pool.query(
+      "SELECT id FROM publications WHERE id = $1 AND is_active = TRUE",
+      [publication_id],
+    );
+    if (publicationResult.rows.length === 0) {
+      return res.status(400).json({
+        error: "This publication is archived and cannot be subscribed to.",
+      });
+    }
+
     const result = await pool.query(
       ` 
     INSERT INTO subscriptions (
@@ -574,10 +584,18 @@ app.post(
 
 app.get("/api/publications", authenticateToken, async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT *
-      FROM publications
-      ORDER BY id; `);
+    let query = "SELECT * FROM publications";
+    const params = [];
+
+    if (req.user.role === "resident") {
+      query += " WHERE is_active = TRUE";
+    } else if (req.user.role === "vendor") {
+      query += " WHERE vendor_id = $1";
+      params.push(req.user.userId);
+    }
+
+    query += " ORDER BY id";
+    const result = await pool.query(query, params);
     res.json(result.rows);
   } catch (error) {
     console.log("Error fetching publications", error);
@@ -593,17 +611,25 @@ app.post(
   authorizeRoles("admin"),
   async (req, res) => {
     try {
-      const { name, type, price_monthly } = req.body;
+      const { name, type, description = "", language = "English", price_monthly, is_active = true } = req.body;
+      const price = Number(price_monthly);
+      if (!name?.trim() || !["newspaper", "magazine"].includes(String(type).toLowerCase()) || !Number.isFinite(price) || price < 0) {
+        return res.status(400).json({ error: "Valid name, type and monthly price are required." });
+      }
       const result = await pool.query(
         `
       INSERT INTO publications (
       name,
       type,
-      price_monthly
-      ) 
-      VALUES ($1, $2, $3)
+      price_monthly,
+      description,
+      language,
+      is_active,
+      vendor_id
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, NULL)
       RETURNING *;`,
-        [name, type, price_monthly],
+        [name.trim(), String(type).toLowerCase(), price, String(description).trim(), String(language).trim() || "English", Boolean(is_active)],
       );
 
       res.status(201).json({
@@ -626,18 +652,33 @@ app.patch(
   async (req, res) => {
     try {
       const publicationId = req.params.id;
-      const { name, type, price_monthly } = req.body;
+      const { name, type, description, language, price_monthly, is_active } = req.body;
+      const price = Number(price_monthly);
+      if (!name?.trim() || !["newspaper", "magazine"].includes(String(type).toLowerCase()) || !Number.isFinite(price) || price < 0) {
+        return res.status(400).json({ error: "Valid name, type and monthly price are required." });
+      }
 
       const result = await pool.query(
         `UPDATE publications
         SET
           name = $1,
           type = $2,
-          price_monthly = $3
-        WHERE id = $4
+          price_monthly = $3,
+          description = COALESCE($4, description),
+          language = COALESCE($5, language),
+          is_active = COALESCE($6, is_active)
+        WHERE id = $7
         RETURNING *;
         `,
-        [name, type, price_monthly, publicationId],
+        [
+          name.trim(),
+          String(type).toLowerCase(),
+          price,
+          typeof description === "string" ? description.trim() : null,
+          typeof language === "string" && language.trim() ? language.trim() : null,
+          typeof is_active === "boolean" ? is_active : null,
+          publicationId,
+        ],
       );
 
       if (result.rows.length === 0) {
@@ -733,15 +774,22 @@ app.patch(
 // New accounts must be approved by an administrator before login.
 app.post("/api/auth/register", async (req, res) => {
   try {
-    const { email, password, apartment_id } = req.body;
+    const { email, password, apartment_id, role = "resident" } = req.body;
+    const requestedRole = String(role).trim().toLowerCase();
 
     const normalizedEmail =
       typeof email === "string" ? email.trim().toLowerCase() : "";
     const apartmentId = Number(apartment_id);
 
-    if (!normalizedEmail || !password || !apartment_id) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({
-        error: "Email, password and apartment are required.",
+        error: "Email and password are required.",
+      });
+    }
+
+    if (!["resident", "vendor"].includes(requestedRole)) {
+      return res.status(400).json({
+        error: "Only resident and vendor registrations are allowed.",
       });
     }
 
@@ -757,21 +805,23 @@ app.post("/api/auth/register", async (req, res) => {
       });
     }
 
-    if (!Number.isInteger(apartmentId) || apartmentId <= 0) {
-      return res.status(400).json({
-        error: "Please select a valid apartment.",
-      });
-    }
+    if (requestedRole === "resident") {
+      if (!Number.isInteger(apartmentId) || apartmentId <= 0) {
+        return res.status(400).json({
+          error: "Please select a valid apartment.",
+        });
+      }
 
-    const apartmentResult = await pool.query(
-      "SELECT id FROM apartments WHERE id = $1",
-      [apartmentId],
-    );
+      const apartmentResult = await pool.query(
+        "SELECT id FROM apartments WHERE id = $1",
+        [apartmentId],
+      );
 
-    if (apartmentResult.rows.length === 0) {
-      return res.status(400).json({
-        error: "The selected apartment does not exist.",
-      });
+      if (apartmentResult.rows.length === 0) {
+        return res.status(400).json({
+          error: "The selected apartment does not exist.",
+        });
+      }
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -784,9 +834,14 @@ app.post("/api/auth/register", async (req, res) => {
         apartment_id,
         approval_status
       )
-      VALUES ($1, $2, 'resident', $3, 'pending')
+      VALUES ($1, $2, $3, $4, 'pending')
       RETURNING id, email, role, apartment_id, approval_status`,
-      [normalizedEmail, passwordHash, apartmentId],
+      [
+        normalizedEmail,
+        passwordHash,
+        requestedRole,
+        requestedRole === "resident" ? apartmentId : null,
+      ],
     );
 
     return res.status(201).json({
@@ -818,12 +873,13 @@ app.get(
         `SELECT
            users.id,
            users.email,
+           users.role,
            users.apartment_id,
            apartments.unit_number,
            apartments.floor
          FROM users
-         JOIN apartments ON apartments.id = users.apartment_id
-         WHERE users.role = 'resident'
+         LEFT JOIN apartments ON apartments.id = users.apartment_id
+         WHERE users.role IN ('resident', 'vendor')
            AND users.approval_status = 'pending'
          ORDER BY users.id`,
       );
@@ -855,7 +911,7 @@ app.patch(
         `UPDATE users
          SET approval_status = 'approved'
          WHERE id = $1
-           AND role = 'resident'
+           AND role IN ('resident', 'vendor')
            AND approval_status = 'pending'
          RETURNING id, email, role, apartment_id, approval_status`,
         [userId],
@@ -897,7 +953,7 @@ app.patch(
         `UPDATE users
          SET approval_status = 'rejected'
          WHERE id = $1
-           AND role = 'resident'
+           AND role IN ('resident', 'vendor')
            AND approval_status = 'pending'
          RETURNING id, email, role, apartment_id, approval_status`,
         [userId],
@@ -918,6 +974,334 @@ app.patch(
       res.status(500).json({
         error: "Failed to reject registration",
       });
+    }
+  },
+);
+
+// Admin: view all vendor accounts.
+app.get(
+  "/api/admin/vendors",
+  authenticateToken,
+  authorizeRoles("admin"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT id, email, role, approval_status
+         FROM users
+         WHERE role = 'vendor'
+         ORDER BY id`,
+      );
+      res.json(result.rows);
+    } catch (error) {
+      console.error("Error fetching vendors:", error);
+      res.status(500).json({ error: "Failed to fetch vendors" });
+    }
+  },
+);
+
+function validateVendorPublication(req, res) {
+  const { name, type, description = "", language = "English", price_monthly, is_active } = req.body;
+  const price = Number(price_monthly);
+  const normalizedType = String(type || "").toLowerCase();
+
+  if (!name || !name.trim()) {
+    res.status(400).json({ error: "Publication name is required." });
+    return null;
+  }
+  if (!["newspaper", "magazine"].includes(normalizedType)) {
+    res.status(400).json({ error: "Publication type must be newspaper or magazine." });
+    return null;
+  }
+  if (!Number.isFinite(price) || price < 0) {
+    res.status(400).json({ error: "Monthly price must be zero or a positive number." });
+    return null;
+  }
+
+  return {
+    name: name.trim(),
+    type: normalizedType,
+    description: String(description).trim(),
+    language: String(language).trim() || "English",
+    price,
+    is_active: typeof is_active === "boolean" ? is_active : true,
+  };
+}
+
+app.get(
+  "/api/vendor/dashboard",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const vendorId = req.user.userId;
+      const [summary, publications, popular] = await Promise.all([
+        pool.query(
+          `SELECT
+             COUNT(*)::int AS total_publications,
+             COUNT(*) FILTER (WHERE LOWER(type) = 'newspaper')::int AS newspapers,
+             COUNT(*) FILTER (WHERE LOWER(type) = 'magazine')::int AS magazines
+           FROM publications
+           WHERE vendor_id = $1`,
+          [vendorId],
+        ),
+        pool.query(
+          `SELECT
+             p.id,
+             p.name,
+             p.type,
+             p.description,
+             p.language,
+             p.price_monthly,
+             p.is_active,
+             COUNT(s.id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+           FROM publications p
+           LEFT JOIN subscriptions s ON s.publication_id = p.id AND s.active = TRUE
+           WHERE p.vendor_id = $1
+           GROUP BY p.id
+           ORDER BY p.name`,
+          [vendorId],
+        ),
+        pool.query(
+          `SELECT
+             p.id,
+             p.name,
+             p.type,
+             COUNT(DISTINCT s.apartment_id)::int AS active_subscription_count
+           FROM publications p
+           LEFT JOIN subscriptions s ON s.publication_id = p.id AND s.active = TRUE
+           WHERE p.vendor_id = $1
+           GROUP BY p.id
+           ORDER BY active_subscription_count DESC, p.name
+           LIMIT 5`,
+          [vendorId],
+        ),
+      ]);
+
+      const totalResult = await pool.query(
+        `SELECT COUNT(DISTINCT s.apartment_id)::int AS total_active_apartment_subscriptions
+         FROM subscriptions s
+         JOIN publications p ON p.id = s.publication_id
+         WHERE p.vendor_id = $1 AND s.active = TRUE`,
+        [vendorId],
+      );
+
+      res.json({
+        ...summary.rows[0],
+        total_active_apartment_subscriptions:
+          totalResult.rows[0].total_active_apartment_subscriptions,
+        publications: publications.rows,
+        most_popular: popular.rows,
+      });
+    } catch (error) {
+      console.error("Error fetching vendor dashboard:", error);
+      res.status(500).json({ error: "Failed to fetch vendor dashboard" });
+    }
+  },
+);
+
+app.get(
+  "/api/vendor/publications",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT
+           p.id,
+           p.name,
+           p.type,
+           p.description,
+           p.language,
+           p.price_monthly,
+           p.is_active,
+           COUNT(s.id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+         FROM publications p
+         LEFT JOIN subscriptions s ON s.publication_id = p.id AND s.active = TRUE
+         WHERE p.vendor_id = $1
+         GROUP BY p.id
+         ORDER BY p.name`,
+        [req.user.userId],
+      );
+      res.json(result.rows);
+    } catch (error) {
+      console.error("Error fetching vendor publications:", error);
+      res.status(500).json({ error: "Failed to fetch vendor publications" });
+    }
+  },
+);
+
+app.post(
+  "/api/vendor/publications",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    const publication = validateVendorPublication(req, res);
+    if (!publication) return;
+
+    try {
+      const result = await pool.query(
+        `INSERT INTO publications
+         (name, type, description, language, price_monthly, is_active, vendor_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING *`,
+        [
+          publication.name,
+          publication.type,
+          publication.description,
+          publication.language,
+          publication.price,
+          publication.is_active,
+          req.user.userId,
+        ],
+      );
+      res.status(201).json({
+        message: "Publication added successfully",
+        publication: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Error creating vendor publication:", error);
+      res.status(500).json({ error: "Failed to add publication" });
+    }
+  },
+);
+
+app.put(
+  "/api/vendor/publications/:id",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    const publicationId = Number(req.params.id);
+    if (!Number.isInteger(publicationId) || publicationId <= 0) {
+      return res.status(400).json({ error: "Invalid publication ID" });
+    }
+    const publication = validateVendorPublication(req, res);
+    if (!publication) return;
+
+    try {
+      const result = await pool.query(
+        `UPDATE publications
+         SET name = $1, type = $2, description = $3, language = $4,
+             price_monthly = $5, is_active = $6
+         WHERE id = $7 AND vendor_id = $8
+         RETURNING *`,
+        [
+          publication.name,
+          publication.type,
+          publication.description,
+          publication.language,
+          publication.price,
+          publication.is_active,
+          publicationId,
+          req.user.userId,
+        ],
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          error: "Publication not found or it does not belong to you",
+        });
+      }
+      res.json({
+        message: "Publication updated successfully",
+        publication: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Error updating vendor publication:", error);
+      res.status(500).json({ error: "Failed to update publication" });
+    }
+  },
+);
+
+app.patch(
+  "/api/vendor/publications/:id/archive",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    const publicationId = Number(req.params.id);
+    if (!Number.isInteger(publicationId) || publicationId <= 0) {
+      return res.status(400).json({ error: "Invalid publication ID" });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE publications
+         SET is_active = FALSE
+         WHERE id = $1 AND vendor_id = $2
+         RETURNING *`,
+        [publicationId, req.user.userId],
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          error: "Publication not found or it does not belong to you",
+        });
+      }
+      res.json({
+        message: "Publication archived successfully",
+        publication: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Error archiving vendor publication:", error);
+      res.status(500).json({ error: "Failed to archive publication" });
+    }
+  },
+);
+
+app.get(
+  "/api/vendor/analytics",
+  authenticateToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const vendorId = req.user.userId;
+      const [analytics, totals, popular] = await Promise.all([
+        pool.query(
+          `SELECT
+             p.id,
+             p.name,
+             p.type,
+             p.price_monthly,
+             p.is_active,
+             COUNT(DISTINCT s.apartment_id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+           FROM publications p
+           LEFT JOIN subscriptions s ON s.publication_id = p.id
+           WHERE p.vendor_id = $1
+           GROUP BY p.id
+           ORDER BY active_subscription_count DESC, p.name`,
+          [vendorId],
+        ),
+        pool.query(
+          `SELECT
+             COUNT(DISTINCT s.apartment_id) FILTER (WHERE s.active = TRUE)::int AS total_active_apartment_subscriptions,
+             COUNT(DISTINCT p.id) FILTER (WHERE LOWER(p.type) = 'newspaper')::int AS newspapers,
+             COUNT(DISTINCT p.id) FILTER (WHERE LOWER(p.type) = 'magazine')::int AS magazines
+           FROM publications p
+           LEFT JOIN subscriptions s ON s.publication_id = p.id
+           WHERE p.vendor_id = $1`,
+          [vendorId],
+        ),
+        pool.query(
+          `SELECT p.id, p.name, p.type,
+                  COUNT(DISTINCT s.apartment_id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+           FROM publications p
+           LEFT JOIN subscriptions s ON s.publication_id = p.id
+           WHERE p.vendor_id = $1
+           GROUP BY p.id
+           ORDER BY active_subscription_count DESC, p.name
+           LIMIT 5`,
+          [vendorId],
+        ),
+      ]);
+      res.json({
+        publications: analytics.rows,
+        total_active_apartment_subscriptions:
+          totals.rows[0].total_active_apartment_subscriptions,
+        publication_type_breakdown: {
+          newspapers: totals.rows[0].newspapers,
+          magazines: totals.rows[0].magazines,
+        },
+        most_popular: popular.rows,
+      });
+    } catch (error) {
+      console.error("Error fetching vendor analytics:", error);
+      res.status(500).json({ error: "Failed to fetch vendor analytics" });
     }
   },
 );
@@ -970,5 +1354,3 @@ module.exports = {
   redisClient,
   startServer,
 };
-
-startServer();
