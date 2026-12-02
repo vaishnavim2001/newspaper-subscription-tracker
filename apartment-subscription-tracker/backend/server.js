@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const cookieParser = require("cookie-parser");
 const app = express();
 const PORT = Number(process.env.PORT) || 5001;
+const secureCookies = process.env.NODE_ENV === "production";
 
 const pool = new Pool({
   user: process.env.DB_USER,
@@ -242,7 +243,7 @@ app.post("/api/auth/login", async (req, res) => {
 
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: false,
+      secure: secureCookies,
       sameSite: "lax",
       path: "/api/auth",
       maxAge: 7 * 24 * 60 * 60 * 1000,
@@ -305,7 +306,7 @@ app.post("/api/auth/refresh", async (req, res) => {
 
       res.clearCookie("refreshToken", {
         httpOnly: true,
-        secure: false,
+        secure: secureCookies,
         sameSite: "lax",
         path: "/api/auth",
       });
@@ -354,7 +355,7 @@ app.post("/api/auth/logout", async (req, res) => {
 
     res.clearCookie("refreshToken", {
       httpOnly: true,
-      secure: false,
+      secure: secureCookies,
       sameSite: "lax",
       path: "/api/auth",
     });
@@ -408,6 +409,7 @@ app.get(
       const result = await pool.query(
         `SELECT 
       subscriptions.id,
+      subscriptions.publication_id,
       apartments.unit_number,
       publications.name,
       publications.type,
@@ -530,57 +532,108 @@ app.post(
   authenticateToken,
   authorizeRoles("admin", "resident"),
   async (req, res) => {
-  try {
-    const { apartment_id, publication_id, start_date } = req.body;
+    const { apartment_id, publication_id, start_date } = req.body || {};
+    const apartmentId = Number(apartment_id);
+    const publicationId = Number(publication_id);
 
-    if (!apartment_id || !publication_id || !start_date) {
+    if (
+      !Number.isInteger(apartmentId) ||
+      apartmentId <= 0 ||
+      !Number.isInteger(publicationId) ||
+      publicationId <= 0 ||
+      !start_date
+    ) {
       return res.status(400).json({
-        error: "Apartment, publication and start date are required",
+        error: "Valid apartment, publication and start date are required",
       });
     }
 
     if (
       req.user.role === "resident" &&
-      Number(req.user.apartmentId) !== Number(apartment_id)
+      Number(req.user.apartmentId) !== apartmentId
     ) {
       return res.status(403).json({
         error: "You can only create subscriptions for your own apartment",
       });
     }
 
-    const publicationResult = await pool.query(
-      "SELECT id FROM publications WHERE id = $1 AND is_active = TRUE",
-      [publication_id],
-    );
-    if (publicationResult.rows.length === 0) {
-      return res.status(400).json({
-        error: "This publication is archived and cannot be subscribed to.",
+    let client;
+    let transactionStarted = false;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      transactionStarted = true;
+
+      // Serialize inserts for this apartment/publication pair without schema changes.
+      await client.query(
+        "SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
+        [apartmentId, publicationId],
+      );
+
+      const publicationResult = await client.query(
+        "SELECT id FROM publications WHERE id = $1 AND is_active = TRUE",
+        [publicationId],
+      );
+      if (publicationResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+        return res.status(400).json({
+          error: "This publication is archived and cannot be subscribed to.",
+        });
+      }
+
+      const existingSubscription = await client.query(
+        `SELECT id
+         FROM subscriptions
+         WHERE apartment_id = $1
+           AND publication_id = $2
+           AND active = TRUE
+         LIMIT 1`,
+        [apartmentId, publicationId],
+      );
+      if (existingSubscription.rows.length > 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+        return res.status(409).json({
+          error: "This apartment already has an active subscription to this publication.",
+        });
+      }
+
+      const result = await client.query(
+        `INSERT INTO subscriptions (
+           apartment_id,
+           publication_id,
+           start_date,
+           active
+         )
+         VALUES ($1, $2, $3, TRUE)
+         RETURNING *`,
+        [apartmentId, publicationId, start_date],
+      );
+
+      await client.query("COMMIT");
+      transactionStarted = false;
+      return res.status(201).json({
+        message: "Subscription created successfully",
+        subscription: result.rows[0],
       });
+    } catch (error) {
+      if (client && transactionStarted) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
+          console.error("Error rolling back subscription creation:", rollbackError);
+        }
+      }
+      console.error("Error creating subscription", error);
+      return res.status(500).json({
+        error: "Failed to create subscription",
+      });
+    } finally {
+      client?.release();
     }
-
-    const result = await pool.query(
-      ` 
-    INSERT INTO subscriptions (
-      apartment_id,
-      publication_id,
-      start_date,
-      active)
-      VALUES ($1, $2, $3, TRUE)
-      RETURNING *;`,
-      [apartment_id, publication_id, start_date],
-    );
-
-    res.status(201).json({
-      message: "Subscription created successfully",
-      subscription: result.rows[0],
-    });
-  } catch (error) {
-    console.log("Error creating subscription", error);
-    res.status(500).json({
-      error: "Failed to create subscription",
-    });
-  }
-});
+  },
+);
 
 app.get("/api/publications", authenticateToken, async (req, res) => {
   try {
@@ -1000,28 +1053,83 @@ app.get(
 );
 
 function validateVendorPublication(req, res) {
-  const { name, type, description = "", language = "English", price_monthly, is_active } = req.body;
-  const price = Number(price_monthly);
-  const normalizedType = String(type || "").toLowerCase();
+  const body = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    res.status(400).json({ error: "A publication object is required." });
+    return null;
+  }
 
-  if (!name || !name.trim()) {
+  const {
+    name,
+    type,
+    description = "",
+    language = "English",
+    price_monthly,
+    is_active,
+  } = body;
+
+  if (typeof name !== "string" || !name.trim()) {
     res.status(400).json({ error: "Publication name is required." });
     return null;
   }
+  const normalizedName = name.trim();
+  if ([...normalizedName].length > 255) {
+    res.status(400).json({ error: "Publication name must be 255 characters or fewer." });
+    return null;
+  }
+
+  if (typeof type !== "string") {
+    res.status(400).json({ error: "Publication type must be newspaper or magazine." });
+    return null;
+  }
+  const normalizedType = type.trim().toLowerCase();
   if (!["newspaper", "magazine"].includes(normalizedType)) {
     res.status(400).json({ error: "Publication type must be newspaper or magazine." });
     return null;
   }
+
+  if (typeof description !== "string") {
+    res.status(400).json({ error: "Publication description must be text." });
+    return null;
+  }
+  if (typeof language !== "string") {
+    res.status(400).json({ error: "Publication language must be text." });
+    return null;
+  }
+  const normalizedLanguage = language.trim() || "English";
+  if ([...normalizedLanguage].length > 100) {
+    res.status(400).json({ error: "Publication language must be 100 characters or fewer." });
+    return null;
+  }
+
+  if (
+    is_active !== undefined &&
+    typeof is_active !== "boolean"
+  ) {
+    res.status(400).json({ error: "Publication availability must be a boolean." });
+    return null;
+  }
+
+  if (
+    !(
+      typeof price_monthly === "number" ||
+      (typeof price_monthly === "string" && price_monthly.trim() !== "")
+    )
+  ) {
+    res.status(400).json({ error: "Monthly price must be zero or a positive number." });
+    return null;
+  }
+  const price = Number(price_monthly);
   if (!Number.isFinite(price) || price < 0) {
     res.status(400).json({ error: "Monthly price must be zero or a positive number." });
     return null;
   }
 
   return {
-    name: name.trim(),
+    name: normalizedName,
     type: normalizedType,
-    description: String(description).trim(),
-    language: String(language).trim() || "English",
+    description: description.trim(),
+    language: normalizedLanguage,
     price,
     is_active: typeof is_active === "boolean" ? is_active : true,
   };
@@ -1053,7 +1161,7 @@ app.get(
              p.language,
              p.price_monthly,
              p.is_active,
-             COUNT(s.id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+             COUNT(DISTINCT s.apartment_id)::int AS active_subscription_count
            FROM publications p
            LEFT JOIN subscriptions s ON s.publication_id = p.id AND s.active = TRUE
            WHERE p.vendor_id = $1
@@ -1114,7 +1222,7 @@ app.get(
            p.language,
            p.price_monthly,
            p.is_active,
-           COUNT(s.id) FILTER (WHERE s.active = TRUE)::int AS active_subscription_count
+           COUNT(DISTINCT s.apartment_id)::int AS active_subscription_count
          FROM publications p
          LEFT JOIN subscriptions s ON s.publication_id = p.id AND s.active = TRUE
          WHERE p.vendor_id = $1

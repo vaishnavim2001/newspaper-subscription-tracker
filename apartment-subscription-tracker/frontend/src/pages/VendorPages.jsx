@@ -3,6 +3,14 @@ import api from "../services/api";
 import { useAuth } from "../context/useAuth.js";
 import { Alert, Badge, EmptyState, Modal, Spinner, StatCard } from "../components/UI.jsx";
 
+function csvCell(value) {
+  let cell = String(value ?? "");
+  if (/^[\s\p{Cc}\p{Cf}]*[=+\-@]/u.test(cell)) {
+    cell = `'${cell}`;
+  }
+  return `"${cell.replaceAll('"', '""')}"`;
+}
+
 const emptyForm = {
   name: "",
   type: "newspaper",
@@ -210,7 +218,7 @@ export function VendorAnalytics() {
       publication.active_subscription_count,
       publication.is_active ? "Active" : "Archived",
     ]));
-    const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;

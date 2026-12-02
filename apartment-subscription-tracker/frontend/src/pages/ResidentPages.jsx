@@ -161,7 +161,10 @@ export function ResidentPublications() {
   const [search, setSearch] = useState("");
   const [subscribingId, setSubscribingId] = useState(null);
   useEffect(() => { api.get("/publications").then((response) => setPublications(response.data)).catch((requestError) => setError(requestError.response?.data?.error || "Could not load publications.")).finally(() => setLoading(false)); }, []);
-  const subscribedNames = useMemo(() => new Set(subscriptions.map((item) => item.name)), [subscriptions]);
+  const subscribedPublicationIds = useMemo(
+    () => new Set(subscriptions.map((item) => String(item.publication_id))),
+    [subscriptions],
+  );
   const subscribe = async (publication) => {
     setSubscribingId(publication.id); setError(""); setMessage("");
     try {
@@ -178,7 +181,7 @@ export function ResidentPublications() {
       <div className="page-heading"><div><p className="eyebrow">PUBLICATIONS</p><h1>Available publications</h1><p>Subscribe publications to your apartment.</p></div></div>
       <Alert type="success">{message}</Alert><Alert>{error}</Alert>
       <div className="toolbar"><SearchInput value={search} onChange={setSearch} placeholder="Search publications..." /></div>
-      {filtered.length === 0 ? <EmptyState title="No publications found" text="Try a different search." /> : <div className="publication-grid">{filtered.map((publication) => { const subscribed = subscribedNames.has(publication.name); return <article className="publication-card" key={publication.id}><div className="publication-avatar"><span>{publication.name.charAt(0).toUpperCase()}</span></div><div className="publication-copy"><Badge tone="neutral">{publication.type}</Badge><h3>{publication.name}</h3><p><strong>₹{Number(publication.price_monthly).toFixed(2)}</strong> / month</p></div><button className={`button ${subscribed ? "button-secondary" : "button-primary"} button-block`} disabled={subscribed || subscribingId !== null} onClick={() => subscribe(publication)}>{subscribingId === publication.id ? "Subscribing..." : subscribed ? "Subscribed" : "Subscribe"}</button></article>; })}</div>}
+      {filtered.length === 0 ? <EmptyState title="No publications found" text="Try a different search." /> : <div className="publication-grid">{filtered.map((publication) => { const subscribed = subscribedPublicationIds.has(String(publication.id)); return <article className="publication-card" key={publication.id}><div className="publication-avatar"><span>{publication.name.charAt(0).toUpperCase()}</span></div><div className="publication-copy"><Badge tone="neutral">{publication.type}</Badge><h3>{publication.name}</h3><p><strong>₹{Number(publication.price_monthly).toFixed(2)}</strong> / month</p></div><button className={`button ${subscribed ? "button-secondary" : "button-primary"} button-block`} disabled={subscribed || subscribingId !== null} onClick={() => subscribe(publication)}>{subscribingId === publication.id ? "Subscribing..." : subscribed ? "Subscribed" : "Subscribe"}</button></article>; })}</div>}
     </div>
   );
 }

@@ -66,7 +66,7 @@ export default function AdminSubscriptions() {
       <Modal open={addOpen} title="Add subscription" onClose={() => setAddOpen(false)} footer={<><button className="button button-secondary" onClick={() => setAddOpen(false)}>Cancel</button><button className="button button-primary" form="add-subscription-form" type="submit" disabled={submitting}>{submitting ? "Adding..." : "Add subscription"}</button></>}>
         <form id="add-subscription-form" onSubmit={addSubscription}>
           <div className="field"><label>Apartment</label><input value={selected ? `Apartment ${selected.unit_number} - Floor ${selected.floor}` : ""} disabled /></div>
-          <div className="field"><label htmlFor="publication">Publication</label><select id="publication" value={publicationId} onChange={(event) => setPublicationId(event.target.value)}><option value="">Choose publication</option>{publications.map((publication) => <option key={publication.id} value={publication.id}>{publication.name} - ₹{Number(publication.price_monthly).toFixed(2)}</option>)}</select></div>
+          <div className="field"><label htmlFor="publication">Publication</label><select id="publication" value={publicationId} onChange={(event) => setPublicationId(event.target.value)}><option value="">Choose publication</option>{publications.filter((publication) => publication.is_active).map((publication) => <option key={publication.id} value={publication.id}>{publication.name} - ₹{Number(publication.price_monthly).toFixed(2)}</option>)}</select></div>
           <div className="field"><label htmlFor="start-date">Start date</label><input id="start-date" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></div>
         </form>
       </Modal>
