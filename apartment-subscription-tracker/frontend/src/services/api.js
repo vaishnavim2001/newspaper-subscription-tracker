@@ -14,7 +14,8 @@ export function setAuthenticationFailureHandler(handler) {
   onAuthenticationFailure = handler;
 }
 
-const baseURL = "http://localhost:5001/api";
+const baseURL =
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:5001/api";
 
 const api = axios.create({
   baseURL,

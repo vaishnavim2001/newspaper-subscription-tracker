@@ -1,361 +1,703 @@
 # Apartment Newspaper Subscription Tracker
 
-A full-stack web application for managing newspaper and magazine subscriptions across households in an apartment complex. The application provides separate dashboards for administrators, residents, and publication vendors, with apartment-level subscription management, approval workflows, publication management, and subscription analytics.
-
-This project is being developed as a portfolio project to demonstrate modern full-stack development practices, secure authentication, role-based authorization, database design, and API development using React, Node.js, Express, PostgreSQL, and Redis.
+A full-stack web application for managing newspaper and magazine subscriptions across apartments in a residential complex. The platform provides separate functionality for administrators, residents, and publication vendors, with apartment-level subscription management.
 
 ---
 
-## Features
+## Table of Contents
 
-### Admin Dashboard
+1. [Overview](#overview)
+2. [Features](#features)
+3. [Technology Stack](#technology-stack)
+4. [Project Structure](#project-structure)
+5. [Prerequisites](#prerequisites)
+6. [Local Installation and Setup](#local-installation-and-setup)
+7. [Environment Variables](#environment-variables)
+8. [Running the Application](#running-the-application)
+9. [Account Registration and Approval](#account-registration-and-approval)
+10. [Database Information](#database-information)
+11. [Production Deployment](#production-deployment)
+12. [Troubleshooting](#troubleshooting)
+13. [Security Considerations](#security-considerations)
 
-- View and manage apartment information.
-- Manage newspaper and magazine publications.
-- Create and manage subscriptions for apartments.
-- View subscriptions associated with individual apartments.
+---
+
+## 1. Overview
+
+The Apartment Newspaper Subscription Tracker simplifies the management of newspaper and magazine subscriptions within residential apartment communities.
+
+Instead of managing subscriptions individually, the application organizes subscriptions at the apartment level. Residents can view available publications, subscribe to them, cancel subscriptions, and track monthly bills.
+
+Vendors can manage their publications and monitor subscription activity, while administrators oversee registrations, publications, and subscriptions across the residential community.
+
+The application implements role-based access control to ensure that administrators, residents, and vendors can access only the functionality permitted for their roles.
+
+---
+
+## 2. Features
+
+### Administrator
+
+- Review and approve or reject resident registrations.
+- Review and approve or reject vendor registrations.
+- View and manage publications across vendors.
+- Manage apartment subscription records.
+- Monitor subscription activity.
+- Access administrative management functionality.
+
+### Resident
+
+- Register and access the resident dashboard.
+- View newspapers and magazines available to their apartment.
+- Subscribe to available publications.
 - Cancel active subscriptions.
-- View monthly subscription bill totals.
-- Review resident and vendor registration requests.
-- Approve or reject pending registrations.
-- Manage vendor and publication-related administrative workflows.
-- Exclude archived publications from new subscription creation.
-
-### Resident Dashboard
-
-- Register with an apartment selection.
-- Log in securely after administrator approval.
-- View available newspapers and magazines.
-- Subscribe to available publications for their apartment.
-- View active subscriptions.
+- View apartment-level subscription information.
+- View subscription history.
 - View monthly subscription bills.
-- Track subscribed publications.
-- Prevent duplicate active subscriptions to the same publication within an apartment.
 
-### Vendor Dashboard
+### Vendor
 
-- Register as a publication vendor and await administrator approval.
-- Add newspapers and magazines to the publication directory.
-- Edit publications owned by the vendor.
-- Archive or deactivate their own publications.
-- View active subscription counts for their publications.
-- View publication-level subscription analytics.
-- Identify popular publications.
-- Export vendor analytics and publication data as CSV.
-- Access aggregate subscription information without exposing residents' personal information.
+- Register and access the vendor dashboard after approval.
+- Add new newspapers and magazines.
+- Edit publication details.
+- Archive publications instead of permanently deleting them.
+- View only publications belonging to their vendor account.
+- View subscription analytics, including the number of residents subscribed to publications.
+- Export publication subscription information as CSV.
 
 ### Authentication and Authorization
 
-- JWT-based access-token authentication.
-- Refresh-token authentication.
-- Secure, HTTP-only refresh-token cookies.
-- Redis-backed session and refresh-token management.
-- Automatic access-token refresh.
 - Role-based access control for administrators, residents, and vendors.
-- Registration approval workflow.
-- Database-backed role and account-status verification for protected requests.
-- Production cookies configured with the `Secure` attribute when running in production.
+- Password hashing using bcrypt.
+- JWT-based authentication.
+- HTTP-only cookies for refresh-token handling.
+- Automatic access-token refresh.
+- Redis-backed session management.
+- Logout and session invalidation.
+- Server-side authorization checks for protected operations.
 
 ### Subscription Management
 
-- Apartment-level subscription tracking.
-- One active subscription per apartment/publication combination.
-- PostgreSQL transaction-level advisory locking to prevent concurrent duplicate subscription creation through the application.
-- Subscription cancellation while preserving historical subscription records.
-- Active and archived publication handling.
+- Apartment-level subscriptions rather than individual resident-level subscriptions.
+- Monthly subscription billing calculations.
+- Subscription cancellation and history tracking.
+- Duplicate active subscription prevention.
+- Validation of publication availability and subscription dates.
+- Protection against unauthorized access to another vendor's publications or another apartment's subscription information.
 
 ---
 
-## Tech Stack
+## 3. Technology Stack
 
-### Frontend
-
-- React
-- Vite
-- React Router
-- Axios
-- JavaScript
-- CSS
-
-### Backend
-
-- Node.js
-- Express.js
-- REST API
-- JavaScript
-
-### Database
-
-- PostgreSQL
-- Relational database design
-- Foreign-key constraints and indexes
-- SQL transactions
-
-### Authentication and Security
-
-- JSON Web Tokens (JWT)
-- Access and refresh tokens
-- HTTP-only cookies
-- bcrypt password hashing
-- Role-based authorization
-- Registration approval checks
-- Input validation
-- CSV formula-injection protection
-
-### Caching and Session Management
-
-- Redis
-- Server-side session and refresh-token management
-
-### Development and Deployment Tools
-
-- Git and GitHub
-- npm
-- Vite development server
-- ESLint
-- Vercel and Render as deployment targets
+| Component | Technologies |
+|---|---|
+| Frontend | React 19, Vite |
+| Routing | React Router |
+| HTTP Client | Axios |
+| Backend | Node.js, Express 5 |
+| Database | PostgreSQL |
+| Authentication | JWT, bcrypt |
+| Session Management | Redis |
+| API Architecture | REST API |
+| Version Control | Git and GitHub |
 
 ---
 
-## Project Structure
-
-The repository contains the application inside the `apartment-subscription-tracker/` directory.
+## 4. Project Structure
 
 ```text
-newspaper-subscription-tracker/
+apartment-subscription-tracker/
 │
-├── apartment-subscription-tracker/
+├── backend/
+│   ├── migrations/
+│   │   ├── 001_add_user_approval_status.sql
+│   │   └── 002_add_vendor_role.sql
 │   │
-│   ├── frontend/
-│   │   ├── src/
-│   │   │   ├── components/
-│   │   │   ├── context/
-│   │   │   ├── pages/
-│   │   │   └── services/
-│   │   ├── package.json
-│   │   └── vite.config.js
-│   │
-│   ├── backend/
-│   │   ├── migrations/
-│   │   ├── server.js
-│   │   ├── package.json
-│   │   └── .env
-│   │
-│   ├── database/
-│   │   └── schema.sql
-│   │
-│   └── README.md
+│   ├── .env.example
+│   ├── package.json
+│   ├── package-lock.json
+│   └── server.js
 │
-└── .gitignore
+├── database/
+│   └── schema.sql
+│
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   └── ...
+│   │
+│   ├── .env.example
+│   ├── package.json
+│   └── package-lock.json
+│
+├── .gitignore
+└── README.md
 ```
 
-*Note: The structure above highlights the main application directories and files; individual source files and configuration files may be omitted for brevity.*
+*Note: The structure above highlights the main project files. Individual source folders may contain additional components, pages, and modules.*
 
 ---
 
-## Database Design
+## 5. Prerequisites
 
-The application uses PostgreSQL with four primary relational tables.
+Install the following tools before setting up the application.
 
-### 1. apartments
-
-Stores apartment and unit information, including unit numbers and floor details.
-
-### 2. users
-
-Stores user account information, including:
-
-- Email and password hash.
-- User role (`admin`, `resident`, or `vendor`).
-- Associated apartment for resident accounts.
-- Registration approval status (`pending`, `approved`, or `rejected`).
-
-### 3. publications
-
-Stores newspaper and magazine information, including:
-
-- Publication name and type.
-- Description and language.
-- Monthly subscription price.
-- Active/archive status.
-- Vendor ownership through `vendor_id`.
-
-Legacy or administrator-managed publications can have a null vendor owner.
-
-### 4. subscriptions
-
-Maps apartments to publications and stores subscription information, including:
-
-- Apartment ID.
-- Publication ID.
-- Subscription start date.
-- Active/inactive status.
-
-The application follows an apartment-level subscription model: an apartment can have only one active subscription to a particular publication at a time.
-
----
-
-## Authentication and Registration Workflow
-
-1. A user registers as a resident or vendor.
-2. The registration is stored with a pending approval status.
-3. An administrator reviews the registration.
-4. The administrator approves or rejects the request.
-5. Only approved accounts can log in and access their role-specific functionality.
-6. Access tokens authenticate protected API requests.
-7. Refresh tokens are stored in HTTP-only cookies and managed through Redis-backed session handling.
-8. Access tokens can be refreshed without requiring the user to log in again while the session remains valid.
-
-The backend also verifies the current account role and approval status against the database when authenticating protected requests.
-
----
-
-## REST API
-
-The Express backend exposes REST endpoints organized around the following functional areas:
-
-| Area | Functionality |
+| Software | Purpose |
 |---|---|
-| Authentication | Registration, login, token refresh, logout, and current-user information |
-| Apartments | Apartment listing and apartment-related information |
-| Users | Registration approval and administrative user management |
-| Publications | Publication listing and publication management |
-| Subscriptions | Subscription creation, listing, and cancellation |
-| Vendor | Vendor-owned publication management and analytics |
+| Node.js | Backend and frontend JavaScript runtime |
+| npm | Dependency management |
+| PostgreSQL 16+ | Relational database |
+| Redis | Session management |
+| Git | Version control |
 
-All protected operations enforce the appropriate authentication and role-based authorization rules.
+Verify the installations:
+
+```bash
+node --version
+npm --version
+psql --version
+redis-server --version
+git --version
+```
+
+If a command is not recognized, install the corresponding software and ensure it is available in your system PATH.
 
 ---
 
-## Getting Started
+## 6. Local Installation and Setup
 
-### Prerequisites
-
-Install the following before running the application:
-
-- Node.js and npm
-- PostgreSQL
-- Redis
-- Git
-
-### 1. Clone the repository
+### Step 1: Clone the repository
 
 ```bash
 git clone https://github.com/vaishnavim2001/newspaper-subscription-tracker.git
-cd newspaper-subscription-tracker
 ```
 
-### 2. Set up the backend
+Navigate to the application directory:
+
+```bash
+cd newspaper-subscription-tracker/apartment-subscription-tracker
+```
+
+### Step 2: Set up PostgreSQL
+
+Ensure PostgreSQL is running.
+
+Create the application database:
+
+```bash
+createdb apartment_tracker
+```
+
+Apply the database schema:
+
+```bash
+psql -d apartment_tracker -f database/schema.sql
+```
+
+The schema creates the tables, relationships, constraints, and indexes required by the application.
+
+The current `database/schema.sql` represents the complete baseline schema, including changes introduced by the historical migrations.
+
+**Important:** When setting up a fresh database using `database/schema.sql`, do not run the historical migrations `001_add_user_approval_status.sql` and `002_add_vendor_role.sql` again. Their changes are already included in the baseline schema.
+
+To verify that the tables were created:
+
+```bash
+psql -d apartment_tracker -c "\dt"
+```
+
+To connect to the database interactively:
+
+```bash
+psql -d apartment_tracker
+```
+
+To exit the PostgreSQL shell:
+
+```sql
+\q
+```
+
+### Step 3: Configure the backend environment
+
+From the project root, create the backend environment file:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Open `backend/.env` and update the configuration with your local PostgreSQL and Redis credentials.
+
+Refer to the [Environment Variables](#7-environment-variables) section for details.
+
+**Never commit your actual `.env` file.**
+
+### Step 4: Configure the frontend environment
+
+Create the frontend environment file:
+
+```bash
+cp frontend/.env.example frontend/.env
+```
+
+The default local configuration is:
+
+```env
+VITE_API_BASE_URL=http://localhost:5001/api
+```
+
+This points the frontend to the local backend API.
+
+### Step 5: Start Redis
+
+Ensure that Redis is running and accessible using the URL configured in `backend/.env`.
+
+For a local installation, you can start Redis using:
+
+```bash
+redis-server
+```
+
+Keep the Redis process running in its terminal.
+
+If Redis is already running as a background service, you do not need to start another instance.
+
+### Step 6: Install backend dependencies
+
+Open a terminal from the application root:
+
+```bash
+cd backend
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the backend development server:
+
+```bash
+npm run dev
+```
+
+The backend should start on:
+
+```text
+http://localhost:5001
+```
+
+The backend requires PostgreSQL and Redis to be accessible during startup.
+
+### Step 7: Install frontend dependencies
+
+Open a **second terminal** from the application root.
+
+Navigate to the frontend:
+
+```bash
+cd frontend
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the Vite development server:
+
+```bash
+npm run dev
+```
+
+The frontend should be available at:
+
+```text
+http://localhost:5173
+```
+
+Open the frontend URL in your browser to access the application.
+
+---
+
+## 7. Environment Variables
+
+### Backend Configuration
+
+The backend uses the following environment variables.
+
+| Variable | Description | Local Example |
+|---|---|---|
+| `PORT` | Port on which the backend runs | `5001` |
+| `NODE_ENV` | Application environment | `development` |
+| `DB_USER` | PostgreSQL username | `postgres` |
+| `DB_HOST` | PostgreSQL host | `localhost` |
+| `DB_NAME` | PostgreSQL database name | `apartment_tracker` |
+| `DB_PASSWORD` | PostgreSQL password | Your local password |
+| `DB_PORT` | PostgreSQL port | `5432` |
+| `REDIS_URL` | Redis connection URL | `redis://localhost:6379` |
+| `JWT_SECRET` | Secret used to sign and verify JWTs | A long random secret |
+| `FRONTEND_URL` | Allowed frontend origin for CORS | `http://localhost:5173` |
+
+Example backend configuration:
+
+```env
+PORT=5001
+NODE_ENV=development
+
+DB_USER=your_postgres_username
+DB_HOST=localhost
+DB_NAME=apartment_tracker
+DB_PASSWORD=your_postgres_password
+DB_PORT=5432
+
+REDIS_URL=redis://localhost:6379
+
+JWT_SECRET=replace_with_a_long_random_secret
+
+FRONTEND_URL=http://localhost:5173
+```
+
+Replace the example values with your actual local configuration.
+
+### Frontend Configuration
+
+The frontend uses:
+
+| Variable | Description | Local Example |
+|---|---|---|
+| `VITE_API_BASE_URL` | Base URL of the backend API | `http://localhost:5001/api` |
+
+Example:
+
+```env
+VITE_API_BASE_URL=http://localhost:5001/api
+```
+
+The frontend API service uses this environment variable and falls back to the local API URL if it is not provided.
+
+**Important:** Vite exposes variables prefixed with `VITE_` to frontend code. Never put passwords, JWT secrets, database credentials, or other sensitive values in frontend environment variables.
+
+---
+
+## 8. Running the Application
+
+To use the application locally, ensure the following services are running:
+
+| Service | Address |
+|---|---|
+| PostgreSQL | `localhost:5432` |
+| Redis | `localhost:6379` |
+| Backend | `http://localhost:5001` |
+| Frontend | `http://localhost:5173` |
+
+### Recommended terminal arrangement
+
+Keep three terminal sessions open:
+
+**Terminal 1 — Redis**
+
+```bash
+redis-server
+```
+
+**Terminal 2 — Backend**
 
 ```bash
 cd apartment-subscription-tracker/backend
-npm install
-```
-
-Configure the backend `.env` file with the required PostgreSQL connection settings, Redis connection settings, authentication secrets, and other environment-specific configuration.
-
-Do not commit `.env` files or expose authentication secrets.
-
-Start the backend using the development script configured in `backend/package.json`:
-
-```bash
 npm run dev
 ```
 
-The local backend development server uses port `5001` by default unless overridden by the `PORT` environment variable.
-
-### 3. Set up the frontend
-
-Open another terminal from the repository root:
+**Terminal 3 — Frontend**
 
 ```bash
 cd apartment-subscription-tracker/frontend
-npm install
 npm run dev
 ```
 
-The Vite development server runs on port `5173` by default.
+The backend and frontend should remain running while you use the application.
 
-### 4. Run frontend checks
+### Frontend build
 
-From the frontend directory:
+To generate an optimized production frontend build:
 
 ```bash
-npm run lint
+cd frontend
 npm run build
 ```
 
----
+The generated files are placed in the `frontend/dist` directory.
 
-## Database Migrations
+To preview the production build locally:
 
-Database migrations are maintained in:
-
-```text
-apartment-subscription-tracker/backend/migrations/
+```bash
+npm run preview
 ```
 
-The vendor-role migration is:
+### Frontend linting
 
-```text
-002_add_vendor_role.sql
+To run the frontend ESLint checks:
+
+```bash
+cd frontend
+npm run lint
 ```
 
-It introduces vendor role support, publication ownership, publication metadata and availability fields, and supporting indexes and constraints.
+---
 
-Before applying migrations to an existing database, inspect its current schema and migration state. The vendor migration's schema changes have already been applied to the development database used during this project's implementation. Do not reapply or modify an existing database without first checking its current state.
+## 9. Account Registration and Approval
 
-For a fresh database, review the migration and apply it once using the PostgreSQL connection settings configured for the backend.
+The application supports three roles:
+
+- Admin
+- Resident
+- Vendor
+
+### Resident Registration
+
+1. Open the application.
+2. Select the resident registration option.
+3. Provide the required registration information.
+4. Submit the registration.
+5. Wait for administrator approval.
+6. Log in after approval.
+
+### Vendor Registration
+
+1. Open the application.
+2. Select the vendor registration option.
+3. Provide the required registration information.
+4. Submit the registration.
+5. Wait for administrator approval.
+6. Log in after approval.
+
+### Administrator Account
+
+Public registration is restricted to resident and vendor accounts.
+
+The initial administrator account must be provisioned through a controlled database setup process. Do not attempt to create an administrator through the public registration form.
+
+Once an administrator account is available, the administrator can review pending resident and vendor registrations.
 
 ---
 
-## Validation and Testing
+## 10. Database Information
 
-The project currently includes the following development checks:
+The application uses PostgreSQL to store account information, apartment details, publications, and subscription records.
 
-- Backend JavaScript syntax validation using `node --check`.
-- Frontend linting using ESLint.
-- Frontend production build validation using Vite.
-- Git diff validation using `git diff --check`.
+### Main Database Tables
 
-The frontend lint and production build checks have passed after the latest code changes.
+| Table | Purpose |
+|---|---|
+| `apartments` | Stores apartment information |
+| `users` | Stores administrator, resident, and vendor accounts |
+| `publications` | Stores newspaper and magazine information |
+| `subscriptions` | Stores apartment-level subscription records |
 
-Full automated backend integration testing and comprehensive database-backed end-to-end testing remain areas for improvement.
+### Database Relationships
+
+- Users can be associated with apartments.
+- Vendors can own multiple publications.
+- Publications are associated with vendors.
+- Subscriptions connect apartments with publications.
+- Subscription records preserve information needed for subscription history.
+
+### Database Schema
+
+The canonical database schema is maintained in:
+
+```text
+database/schema.sql
+```
+
+Historical migrations are maintained in:
+
+```text
+backend/migrations/
+```
+
+For a new installation, use the canonical schema file as described in the setup instructions.
 
 ---
 
-## Planned Improvements
+## 11. Production Deployment
 
-- Automated backend unit and integration tests.
-- End-to-end testing across admin, resident, and vendor workflows.
-- Email notifications for registration approvals and subscription updates.
-- Subscription billing history and reports.
-- Docker-based development and deployment.
-- GitHub Actions CI/CD.
-- Production deployment and environment configuration.
-- Additional UI/UX improvements.
-- Database-level enforcement of subscription uniqueness.
+The application can be deployed using separate hosting services for the frontend, backend, PostgreSQL database, and Redis instance.
+
+The following considerations apply before deploying.
+
+### Backend Deployment
+
+Configure the backend hosting environment with:
+
+- `PORT`
+- `NODE_ENV=production`
+- `DB_USER`
+- `DB_HOST`
+- `DB_NAME`
+- `DB_PASSWORD`
+- `DB_PORT`
+- `REDIS_URL`
+- `JWT_SECRET`
+- `FRONTEND_URL`
+
+Use the hosting provider's environment-variable settings rather than committing production credentials.
+
+The backend startup command is:
+
+```bash
+npm start
+```
+
+### Frontend Deployment
+
+Configure the frontend build environment with:
+
+```env
+VITE_API_BASE_URL=https://your-backend-domain.com/api
+```
+
+Build the frontend:
+
+```bash
+npm run build
+```
+
+Deploy the generated `dist` directory using a static hosting provider.
+
+### PostgreSQL Deployment
+
+- Provision a production PostgreSQL database.
+- Configure the backend with the production database connection details.
+- Apply `database/schema.sql` to a new empty database.
+- Use secure database credentials.
+- Avoid exposing the database publicly unless required and properly secured.
+
+### Redis Deployment
+
+- Provision a production Redis instance.
+- Configure `REDIS_URL` with the provider's connection URL.
+- Ensure the backend can securely connect to Redis.
+
+### Production Security
+
+- Use HTTPS for both frontend and backend.
+- Configure secure authentication cookies.
+- Ensure CORS allows only the deployed frontend origin.
+- Use strong, randomly generated JWT secrets.
+- Keep credentials out of GitHub.
+- Use appropriate database access permissions.
+- Verify refresh-token and logout behavior in the deployed environment.
 
 ---
 
-## Learning Objectives
+## 12. Troubleshooting
 
-This project demonstrates practical experience with:
+### Backend cannot connect to PostgreSQL
 
-- React and component-based frontend architecture.
-- RESTful API design using Express.js.
-- PostgreSQL schema design and relational data modeling.
-- JWT authentication and refresh-token workflows.
-- Redis-backed session management.
-- Role-based authorization.
-- Secure cookie configuration and password hashing.
-- Multi-role application architecture.
-- SQL transactions and concurrency control.
-- Input validation and data security.
-- Git-based version control and collaborative development workflows.
+Check that:
+
+- PostgreSQL is running.
+- The database exists.
+- `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_NAME`, and `DB_PORT` are correct.
+- The database schema has been applied.
+
+Check database connectivity:
+
+```bash
+psql -d apartment_tracker
+```
+
+### Backend cannot connect to Redis
+
+Check that:
+
+- Redis is running.
+- `REDIS_URL` is correct.
+- The Redis server is reachable.
+
+Test Redis connectivity:
+
+```bash
+redis-cli ping
+```
+
+A successful response should be:
+
+```text
+PONG
+```
+
+### Frontend cannot reach the backend
+
+Check that:
+
+- The backend is running.
+- The backend is listening on the expected port.
+- `VITE_API_BASE_URL` points to the correct backend API URL.
+- `FRONTEND_URL` matches the frontend origin.
+- The frontend has been restarted after changing its environment variables.
+
+### Port already in use
+
+If a port is already occupied, identify the process using it and stop that process or configure the application to use another available port.
+
+### Dependencies are missing
+
+Run the following from the relevant application directory:
+
+```bash
+npm install
+```
+
+### Database tables are missing
+
+Verify that the schema was applied:
+
+```bash
+psql -d apartment_tracker -c "\dt"
+```
+
+If the database is newly created and empty, apply:
+
+```bash
+psql -d apartment_tracker -f database/schema.sql
+```
+
+Do not apply the baseline schema over an existing populated database without first reviewing its state and planning the database changes.
+
+---
+
+## 13. Security Considerations
+
+- Passwords are hashed using bcrypt before being stored.
+- JWT secrets and database credentials must remain private.
+- Refresh tokens are handled through HTTP-only cookies.
+- Protected backend routes enforce role-based authorization.
+- Vendor operations are restricted to publications owned by the authenticated vendor.
+- Apartment subscription operations enforce apartment-level access restrictions.
+- Duplicate active subscriptions are prevented.
+- Archived publications cannot be newly subscribed to.
+- Environment files containing secrets are excluded from version control.
+
+Never commit:
+
+- `backend/.env`
+- `frontend/.env` if it contains local configuration
+- Database passwords
+- JWT secrets
+- Production connection strings
+- Private API keys
+
+Only the `.env.example` templates should be committed.
 
 ---
 
 ## License
 
-This project is intended for educational and portfolio purposes.
+This project is maintained as a personal portfolio project.
