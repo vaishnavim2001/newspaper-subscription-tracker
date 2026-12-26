@@ -607,10 +607,19 @@ app.post(
       );
 
       const publicationResult = await client.query(
-        "SELECT id FROM publications WHERE id = $1 AND is_active = TRUE",
+        "SELECT id, is_active FROM publications WHERE id = $1",
         [publicationId],
       );
+
       if (publicationResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+        return res.status(404).json({
+          error: "Publication not found.",
+        });
+      }
+
+      if (!publicationResult.rows[0].is_active) {
         await client.query("ROLLBACK");
         transactionStarted = false;
         return res.status(400).json({
