@@ -540,11 +540,47 @@ app.post(
       !Number.isInteger(apartmentId) ||
       apartmentId <= 0 ||
       !Number.isInteger(publicationId) ||
-      publicationId <= 0 ||
-      !start_date
+      publicationId <= 0
     ) {
       return res.status(400).json({
         error: "Valid apartment, publication and start date are required",
+      });
+    }
+
+    const startDateMatch =
+      typeof start_date === "string"
+        ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(start_date)
+        : null;
+    const startDateYear = startDateMatch ? Number(startDateMatch[1]) : 0;
+    const startDateMonth = startDateMatch ? Number(startDateMatch[2]) : 0;
+    const startDateDay = startDateMatch ? Number(startDateMatch[3]) : 0;
+    const daysInStartDateMonth = [
+      31,
+      startDateYear % 4 === 0 &&
+      (startDateYear % 100 !== 0 || startDateYear % 400 === 0)
+        ? 29
+        : 28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      31,
+      30,
+      31,
+    ][startDateMonth - 1];
+
+    if (
+      !startDateMatch ||
+      startDateYear === 0 ||
+      !daysInStartDateMonth ||
+      startDateDay < 1 ||
+      startDateDay > daysInStartDateMonth
+    ) {
+      return res.status(400).json({
+        error: "A valid start date in YYYY-MM-DD format is required.",
       });
     }
 

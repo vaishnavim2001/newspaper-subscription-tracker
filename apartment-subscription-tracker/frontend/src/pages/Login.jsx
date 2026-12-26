@@ -21,6 +21,10 @@ export default function Login({ initialMode = "login" }) {
   const navigate = useNavigate();
 
   const showRegistration = async () => {
+    if (mode === "login") {
+      setPassword("");
+      setConfirmPassword("");
+    }
     setMode("register");
     navigate("/register", { replace: true });
     setError("");
@@ -39,6 +43,8 @@ export default function Login({ initialMode = "login" }) {
   };
 
   const showLogin = () => {
+    setPassword("");
+    setConfirmPassword("");
     setMode("login");
     navigate("/login", { replace: true });
     setError("");
@@ -54,6 +60,8 @@ export default function Login({ initialMode = "login" }) {
     if (mode === "register" && registrationRole === "resident" && !apartmentId) return "Select an apartment.";
     return "";
   };
+
+  const isPendingApproval = error === "Your registration is awaiting admin approval.";
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -108,6 +116,11 @@ export default function Login({ initialMode = "login" }) {
           </div>
           <Alert type="success">{success}</Alert>
           <Alert>{error}</Alert>
+          {isPendingApproval && (
+            <p className="auth-switch">
+              If you have already submitted a registration, please wait for administrator approval or contact your administrator. You do not need to register again.
+            </p>
+          )}
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="field">
               <label htmlFor="email">Email address</label>
