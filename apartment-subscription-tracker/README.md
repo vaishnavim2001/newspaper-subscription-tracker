@@ -1,6 +1,8 @@
-# Apartment Newspaper Subscription Tracker
+# Pressly
 
-A full-stack web application for managing newspaper and magazine subscriptions across apartments in a residential complex.
+<img src="frontend/public/pressly-icon.png" alt="Pressly logo" width="160" />
+
+Pressly is a full-stack web application for managing newspaper and magazine subscriptions across apartments in a residential complex.
 
 ## Tech Stack
 

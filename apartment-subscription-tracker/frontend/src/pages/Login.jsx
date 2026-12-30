@@ -104,7 +104,7 @@ export default function Login({ initialMode = "login" }) {
       <section className="auth-brand">
         <div className="auth-brand-content">
           <div className="brand-mark brand-mark-large">N</div>
-          <h1>Apartment Subscription Tracker</h1>
+          <h1>Pressly</h1>
           <p>Manage household publications, subscriptions, and monthly billing in one place.</p>
         </div>
       </section>

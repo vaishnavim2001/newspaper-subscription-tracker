@@ -1,36 +1,47 @@
-# Apartment Newspaper Subscription Tracker
+# Pressly — Apartment Publication Subscription Management Platform
 
-A full-stack web application for managing newspaper and magazine subscriptions across apartments in a residential complex. The platform provides separate functionality for administrators, residents, and publication vendors, with apartment-level subscription management.
+<img src="apartment-subscription-tracker/frontend/public/pressly-icon.png" alt="Pressly logo" width="160" />
+
+A full-stack web application for managing newspaper and magazine subscriptions across residential apartment communities. Pressly provides dedicated workflows for administrators, residents, and publication vendors, with apartment-level subscription management, vendor analytics, and secure role-based access.
+
+**Live application:** [https://pressly.duckdns.org](https://pressly.duckdns.org)  
+**Source code:** [GitHub Repository](https://github.com/vaishnavim2001/newspaper-subscription-tracker)
 
 ---
 
 ## Table of Contents
 
-1. [Overview](#overview)
-2. [Features](#features)
-3. [Technology Stack](#technology-stack)
-4. [Project Structure](#project-structure)
-5. [Prerequisites](#prerequisites)
-6. [Local Installation and Setup](#local-installation-and-setup)
-7. [Environment Variables](#environment-variables)
-8. [Running the Application](#running-the-application)
-9. [Account Registration and Approval](#account-registration-and-approval)
-10. [Database Information](#database-information)
-11. [Production Deployment](#production-deployment)
-12. [Troubleshooting](#troubleshooting)
-13. [Security Considerations](#security-considerations)
+1. Overview
+2. Features
+3. Technology Stack
+4. Application Architecture
+5. Project Structure
+6. Prerequisites
+7. Local Installation and Setup
+8. Environment Variables
+9. Running and Testing the Application
+10. Database Design
+11. Production Deployment
+12. CI/CD and Automation
+13. Security Considerations
+14. Troubleshooting
+15. License
 
 ---
 
 ## 1. Overview
 
-The Apartment Newspaper Subscription Tracker simplifies the management of newspaper and magazine subscriptions within residential apartment communities.
+Pressly simplifies publication subscription management within residential apartment communities.
 
-Instead of managing subscriptions individually, the application organizes subscriptions at the apartment level. Residents can view available publications, subscribe to them, cancel subscriptions, and track monthly bills.
+Instead of managing subscriptions individually, Pressly organizes subscriptions at the apartment level. Residents can browse available publications, subscribe, cancel subscriptions, and view subscription history and monthly billing information.
 
-Vendors can manage their publications and monitor subscription activity, while administrators oversee registrations, publications, and subscriptions across the residential community.
+Publication vendors can manage their catalogs, monitor subscription activity, and export analytics. Administrators oversee user registrations, publications, and apartment subscriptions across the community.
 
-The application implements role-based access control to ensure that administrators, residents, and vendors can access only the functionality permitted for their roles.
+The application supports three roles:
+
+- **Administrator:** Manages users, publications, and subscriptions.
+- **Resident:** Browses publications and manages apartment subscriptions.
+- **Vendor:** Manages publications and monitors subscription analytics.
 
 ---
 
@@ -38,52 +49,50 @@ The application implements role-based access control to ensure that administrato
 
 ### Administrator
 
-- Review and approve or reject resident registrations.
-- Review and approve or reject vendor registrations.
+- Review, approve, or reject resident registrations.
+- Review, approve, or reject vendor registrations.
 - View and manage publications across vendors.
-- Manage apartment subscription records.
-- Monitor subscription activity.
-- Access administrative management functionality.
+- Manage apartment-level subscription records.
+- Monitor subscription activity across the community.
 
 ### Resident
 
-- Register and access the resident dashboard.
-- View newspapers and magazines available to their apartment.
+- Register and access the resident dashboard after approval.
+- Browse newspapers and magazines available to their apartment.
 - Subscribe to available publications.
 - Cancel active subscriptions.
-- View apartment-level subscription information.
-- View subscription history.
+- View apartment-level subscription information and history.
 - View monthly subscription bills.
 
 ### Vendor
 
 - Register and access the vendor dashboard after approval.
-- Add new newspapers and magazines.
-- Edit publication details.
+- Create and edit newspaper and magazine listings.
 - Archive publications instead of permanently deleting them.
-- View only publications belonging to their vendor account.
-- View subscription analytics, including the number of residents subscribed to publications.
+- View publications belonging only to their vendor account.
+- Access subscription analytics.
 - Export publication subscription information as CSV.
 
 ### Authentication and Authorization
 
 - Role-based access control for administrators, residents, and vendors.
 - Password hashing using bcrypt.
-- JWT-based authentication.
+- JWT-based authentication with short-lived access tokens.
 - HTTP-only cookies for refresh-token handling.
 - Automatic access-token refresh.
-- Redis-backed session management.
+- Redis-backed refresh-session management.
 - Logout and session invalidation.
 - Server-side authorization checks for protected operations.
 
 ### Subscription Management
 
-- Apartment-level subscriptions rather than individual resident-level subscriptions.
+- Apartment-level subscription records.
 - Monthly subscription billing calculations.
 - Subscription cancellation and history tracking.
 - Duplicate active subscription prevention.
-- Validation of publication availability and subscription dates.
-- Protection against unauthorized access to another vendor's publications or another apartment's subscription information.
+- Publication availability and subscription-date validation.
+- Vendor-level data isolation and apartment-level access restrictions.
+- Archived publications cannot be newly subscribed to.
 
 ---
 
@@ -95,65 +104,100 @@ The application implements role-based access control to ensure that administrato
 | Routing | React Router |
 | HTTP Client | Axios |
 | Backend | Node.js, Express 5 |
-| Database | PostgreSQL |
-| Authentication | JWT, bcrypt |
+| Database | PostgreSQL, Neon |
 | Session Management | Redis |
-| API Architecture | REST API |
-| Version Control | Git and GitHub |
+| Authentication | JWT, bcrypt, HTTP-only cookies |
+| API Architecture | REST APIs |
+| Web Server / Reverse Proxy | Nginx, Caddy |
+| Containerization | Docker, Docker Compose |
+| Cloud Hosting | AWS EC2 |
+| HTTPS | Let's Encrypt |
+| Version Control | Git, GitHub |
+| Development Assistance | GitHub Copilot, Claude Code |
 
 ---
 
-## 4. Project Structure
+## 4. Application Architecture
+
+Pressly uses a containerized frontend and backend architecture.
+
+### Production Architecture
+
+- **Caddy:** Handles incoming HTTP/HTTPS traffic, obtains and renews TLS certificates, and reverse-proxies requests.
+- **Frontend:** React application served through Nginx.
+- **Backend:** Node.js and Express REST API.
+- **Redis:** Stores refresh-session information.
+- **Neon PostgreSQL:** Managed relational database for users, apartments, publications, and subscriptions.
+- **AWS EC2:** Hosts the Docker Compose application.
+
+The frontend communicates with the backend through the `/api` reverse-proxy route. Backend and Redis services are not directly exposed to the public internet.
+
+### Authentication Flow
+
+1. Users authenticate with their credentials.
+2. The backend validates credentials and issues a short-lived JWT access token.
+3. Refresh-session information is maintained using Redis.
+4. Refresh tokens are handled through HTTP-only cookies.
+5. The frontend can request a new access token when the existing token expires.
+6. Logout invalidates the refresh session.
+
+---
+
+## 5. Project Structure
 
 ```text
-apartment-subscription-tracker/
+newspaper-subscription-tracker/
 │
-├── backend/
-│   ├── migrations/
-│   │   ├── 001_add_user_approval_status.sql
-│   │   └── 002_add_vendor_role.sql
+├── apartment-subscription-tracker/
+│   ├── backend/
+│   │   ├── migrations/
+│   │   ├── .env.example
+│   │   ├── Dockerfile
+│   │   ├── package.json
+│   │   ├── package-lock.json
+│   │   └── server.js
 │   │
-│   ├── .env.example
-│   ├── package.json
-│   ├── package-lock.json
-│   └── server.js
-│
-├── database/
-│   └── schema.sql
-│
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   └── ...
+│   ├── database/
+│   │   └── schema.sql
 │   │
-│   ├── .env.example
-│   ├── package.json
-│   └── package-lock.json
+│   ├── frontend/
+│   │   ├── public/
+│   │   ├── src/
+│   │   │   ├── components/
+│   │   │   ├── pages/
+│   │   │   ├── services/
+│   │   │   └── ...
+│   │   ├── .env.example
+│   │   ├── Dockerfile
+│   │   ├── nginx.conf
+│   │   └── package.json
+│   │
+│   ├── Caddyfile
+│   ├── docker-compose.yml
+│   ├── docker-compose.ec2.yml
+│   └── README.md
 │
-├── .gitignore
-└── README.md
+└── .gitignore
 ```
 
-*Note: The structure above highlights the main project files. Individual source folders may contain additional components, pages, and modules.*
+*Note: This is a representative structure. Additional source files and configuration files may exist.*
 
 ---
 
-## 5. Prerequisites
+## 6. Prerequisites
 
-Install the following tools before setting up the application.
+For local development, install:
 
 | Software | Purpose |
 |---|---|
-| Node.js | Backend and frontend JavaScript runtime |
+| Node.js 22 or compatible version | JavaScript runtime |
 | npm | Dependency management |
 | PostgreSQL 16+ | Relational database |
 | Redis | Session management |
 | Git | Version control |
+| Docker and Docker Compose | Containerized development and deployment |
 
-Verify the installations:
+Verify installations:
 
 ```bash
 node --version
@@ -161,23 +205,18 @@ npm --version
 psql --version
 redis-server --version
 git --version
+docker --version
+docker compose version
 ```
-
-If a command is not recognized, install the corresponding software and ensure it is available in your system PATH.
 
 ---
 
-## 6. Local Installation and Setup
+## 7. Local Installation and Setup
 
 ### Step 1: Clone the repository
 
 ```bash
 git clone https://github.com/vaishnavim2001/newspaper-subscription-tracker.git
-```
-
-Navigate to the application directory:
-
-```bash
 cd newspaper-subscription-tracker/apartment-subscription-tracker
 ```
 
@@ -191,306 +230,193 @@ Create the application database:
 createdb apartment_tracker
 ```
 
-Apply the database schema:
+Apply the baseline schema:
 
 ```bash
 psql -d apartment_tracker -f database/schema.sql
 ```
 
-The schema creates the tables, relationships, constraints, and indexes required by the application.
-
-The current `database/schema.sql` represents the complete baseline schema, including changes introduced by the historical migrations.
-
-**Important:** When setting up a fresh database using `database/schema.sql`, do not run the historical migrations `001_add_user_approval_status.sql` and `002_add_vendor_role.sql` again. Their changes are already included in the baseline schema.
-
-To verify that the tables were created:
+Verify table creation:
 
 ```bash
 psql -d apartment_tracker -c "\dt"
 ```
 
-To connect to the database interactively:
+**Important:** `database/schema.sql` is the canonical baseline schema and already includes the changes introduced by the historical migrations. Do not run those migrations again when initializing a fresh database from this schema.
 
-```bash
-psql -d apartment_tracker
-```
-
-To exit the PostgreSQL shell:
-
-```sql
-\q
-```
-
-### Step 3: Configure the backend environment
-
-From the project root, create the backend environment file:
+### Step 3: Configure the backend
 
 ```bash
 cp backend/.env.example backend/.env
 ```
 
-Open `backend/.env` and update the configuration with your local PostgreSQL and Redis credentials.
+Update `backend/.env` with your local PostgreSQL and Redis configuration.
 
-Refer to the [Environment Variables](#7-environment-variables) section for details.
+Never commit the actual `.env` file.
 
-**Never commit your actual `.env` file.**
-
-### Step 4: Configure the frontend environment
-
-Create the frontend environment file:
+### Step 4: Configure the frontend
 
 ```bash
 cp frontend/.env.example frontend/.env
 ```
 
-The default local configuration is:
+Set the local API URL:
 
 ```env
 VITE_API_BASE_URL=http://localhost:5001/api
 ```
 
-This points the frontend to the local backend API.
-
 ### Step 5: Start Redis
 
-Ensure that Redis is running and accessible using the URL configured in `backend/.env`.
-
-For a local installation, you can start Redis using:
+Start Redis locally:
 
 ```bash
 redis-server
 ```
 
-Keep the Redis process running in its terminal.
+Alternatively, use the Redis service in the local Docker Compose configuration.
 
-If Redis is already running as a background service, you do not need to start another instance.
-
-### Step 6: Install backend dependencies
-
-Open a terminal from the application root:
+### Step 6: Install and start the backend
 
 ```bash
 cd backend
-```
-
-Install dependencies:
-
-```bash
 npm install
-```
-
-Start the backend development server:
-
-```bash
 npm run dev
 ```
 
-The backend should start on:
+The backend runs at:
 
 ```text
 http://localhost:5001
 ```
 
-The backend requires PostgreSQL and Redis to be accessible during startup.
+### Step 7: Install and start the frontend
 
-### Step 7: Install frontend dependencies
-
-Open a **second terminal** from the application root.
-
-Navigate to the frontend:
+Open a second terminal:
 
 ```bash
 cd frontend
-```
-
-Install dependencies:
-
-```bash
 npm install
-```
-
-Start the Vite development server:
-
-```bash
 npm run dev
 ```
 
-The frontend should be available at:
+The frontend runs at:
 
 ```text
 http://localhost:5173
 ```
 
-Open the frontend URL in your browser to access the application.
+Open the frontend URL in a browser to access Pressly.
 
 ---
 
-## 7. Environment Variables
+## 8. Environment Variables
 
-### Backend Configuration
+### Backend
 
-The backend uses the following environment variables.
-
-| Variable | Description | Local Example |
+| Variable | Description | Example |
 |---|---|---|
-| `PORT` | Port on which the backend runs | `5001` |
-| `NODE_ENV` | Application environment | `development` |
+| `PORT` | Backend port | `5001` |
+| `NODE_ENV` | Runtime environment | `development` |
+| `DATABASE_URL` | PostgreSQL connection string, when configured | Provider connection URL |
 | `DB_USER` | PostgreSQL username | `postgres` |
 | `DB_HOST` | PostgreSQL host | `localhost` |
-| `DB_NAME` | PostgreSQL database name | `apartment_tracker` |
-| `DB_PASSWORD` | PostgreSQL password | Your local password |
+| `DB_NAME` | Database name | `apartment_tracker` |
+| `DB_PASSWORD` | PostgreSQL password | Local password |
 | `DB_PORT` | PostgreSQL port | `5432` |
 | `REDIS_URL` | Redis connection URL | `redis://localhost:6379` |
-| `JWT_SECRET` | Secret used to sign and verify JWTs | A long random secret |
-| `FRONTEND_URL` | Allowed frontend origin for CORS | `http://localhost:5173` |
+| `JWT_SECRET` | JWT signing secret | Long random secret |
+| `FRONTEND_URL` | Allowed frontend origin | `http://localhost:5173` |
 
-Example backend configuration:
+The backend supports a `DATABASE_URL` connection string as well as individual database configuration variables.
+
+Example local configuration:
 
 ```env
 PORT=5001
 NODE_ENV=development
-
 DB_USER=your_postgres_username
 DB_HOST=localhost
 DB_NAME=apartment_tracker
 DB_PASSWORD=your_postgres_password
 DB_PORT=5432
-
 REDIS_URL=redis://localhost:6379
-
 JWT_SECRET=replace_with_a_long_random_secret
-
 FRONTEND_URL=http://localhost:5173
 ```
 
-Replace the example values with your actual local configuration.
+### Frontend
 
-### Frontend Configuration
-
-The frontend uses:
-
-| Variable | Description | Local Example |
+| Variable | Description | Example |
 |---|---|---|
-| `VITE_API_BASE_URL` | Base URL of the backend API | `http://localhost:5001/api` |
+| `VITE_API_BASE_URL` | Backend API base URL | `http://localhost:5001/api` |
 
-Example:
-
-```env
-VITE_API_BASE_URL=http://localhost:5001/api
-```
-
-The frontend API service uses this environment variable and falls back to the local API URL if it is not provided.
-
-**Important:** Vite exposes variables prefixed with `VITE_` to frontend code. Never put passwords, JWT secrets, database credentials, or other sensitive values in frontend environment variables.
+Vite exposes variables prefixed with `VITE_` to frontend code. Never put database credentials, JWT secrets, or other sensitive information in frontend environment variables.
 
 ---
 
-## 8. Running the Application
+## 9. Running and Testing the Application
 
-To use the application locally, ensure the following services are running:
+### Local Development
 
-| Service | Address |
-|---|---|
-| PostgreSQL | `localhost:5432` |
-| Redis | `localhost:6379` |
-| Backend | `http://localhost:5001` |
-| Frontend | `http://localhost:5173` |
+The application requires PostgreSQL, Redis, the backend, and the frontend to be running.
 
-### Recommended terminal arrangement
-
-Keep three terminal sessions open:
-
-**Terminal 1 — Redis**
-
-```bash
-redis-server
-```
-
-**Terminal 2 — Backend**
-
-```bash
-cd apartment-subscription-tracker/backend
-npm run dev
-```
-
-**Terminal 3 — Frontend**
-
-```bash
-cd apartment-subscription-tracker/frontend
-npm run dev
-```
-
-The backend and frontend should remain running while you use the application.
-
-### Frontend build
-
-To generate an optimized production frontend build:
+### Frontend Build
 
 ```bash
 cd frontend
 npm run build
 ```
 
-The generated files are placed in the `frontend/dist` directory.
-
-To preview the production build locally:
-
-```bash
-npm run preview
-```
-
-### Frontend linting
-
-To run the frontend ESLint checks:
+### Frontend Linting
 
 ```bash
 cd frontend
 npm run lint
 ```
 
+### Production Preview
+
+```bash
+cd frontend
+npm run preview
+```
+
+### Docker Compose — Local Environment
+
+From the application root:
+
+```bash
+docker compose up -d --build
+```
+
+Check running services:
+
+```bash
+docker compose ps
+```
+
+View logs:
+
+```bash
+docker compose logs -f
+```
+
+Stop services:
+
+```bash
+docker compose down
+```
+
+The local Docker Compose configuration uses the local development environment and should not be confused with the EC2 production configuration.
+
 ---
 
-## 9. Account Registration and Approval
+## 10. Database Design
 
-The application supports three roles:
+PostgreSQL stores account information, apartment details, publications, and subscription records.
 
-- Admin
-- Resident
-- Vendor
-
-### Resident Registration
-
-1. Open the application.
-2. Select the resident registration option.
-3. Provide the required registration information.
-4. Submit the registration.
-5. Wait for administrator approval.
-6. Log in after approval.
-
-### Vendor Registration
-
-1. Open the application.
-2. Select the vendor registration option.
-3. Provide the required registration information.
-4. Submit the registration.
-5. Wait for administrator approval.
-6. Log in after approval.
-
-### Administrator Account
-
-Public registration is restricted to resident and vendor accounts.
-
-The initial administrator account must be provisioned through a controlled database setup process. Do not attempt to create an administrator through the public registration form.
-
-Once an administrator account is available, the administrator can review pending resident and vendor registrations.
-
----
-
-## 10. Database Information
-
-The application uses PostgreSQL to store account information, apartment details, publications, and subscription records.
-
-### Main Database Tables
+### Main Tables
 
 | Table | Purpose |
 |---|---|
@@ -507,111 +433,182 @@ The application uses PostgreSQL to store account information, apartment details,
 - Subscriptions connect apartments with publications.
 - Subscription records preserve information needed for subscription history.
 
-### Database Schema
+### Schema and Migrations
 
-The canonical database schema is maintained in:
+Canonical baseline schema:
 
 ```text
 database/schema.sql
 ```
 
-Historical migrations are maintained in:
+Historical migrations:
 
 ```text
 backend/migrations/
 ```
 
-For a new installation, use the canonical schema file as described in the setup instructions.
+For a new installation, use the canonical schema as described in the setup instructions. For an existing populated database, review its current state before applying any schema changes.
 
 ---
 
 ## 11. Production Deployment
 
-The application can be deployed using separate hosting services for the frontend, backend, PostgreSQL database, and Redis instance.
+Pressly is deployed on AWS EC2 using Docker Compose.
 
-The following considerations apply before deploying.
+### Production URL
 
-### Backend Deployment
+[https://pressly.duckdns.org](https://pressly.duckdns.org)
 
-Configure the backend hosting environment with:
+### Deployment Components
 
-- `PORT`
-- `NODE_ENV=production`
-- `DB_USER`
-- `DB_HOST`
-- `DB_NAME`
-- `DB_PASSWORD`
-- `DB_PORT`
-- `REDIS_URL`
-- `JWT_SECRET`
-- `FRONTEND_URL`
+| Component | Deployment |
+|---|---|
+| Cloud Hosting | AWS EC2 |
+| Frontend | React served by Nginx |
+| Backend | Node.js and Express |
+| Database | Neon PostgreSQL |
+| Session Store | Redis container |
+| Reverse Proxy | Caddy |
+| HTTPS | Let's Encrypt |
+| Orchestration | Docker Compose |
+| Domain | DuckDNS |
 
-Use the hosting provider's environment-variable settings rather than committing production credentials.
+### EC2 Deployment Configuration
 
-The backend startup command is:
+The production configuration is maintained in:
 
-```bash
-npm start
+```text
+docker-compose.ec2.yml
 ```
 
-### Frontend Deployment
+The production Compose file defines four services:
 
-Configure the frontend build environment with:
+1. Caddy
+2. Frontend
+3. Backend
+4. Redis
+
+Caddy listens on public ports 80 and 443, manages HTTPS certificates, and forwards requests to the frontend. The frontend proxies `/api` requests to the backend.
+
+The backend connects to Neon PostgreSQL using the production database connection string and to Redis using the internal Docker network.
+
+### Production Environment
+
+The backend production environment uses:
 
 ```env
-VITE_API_BASE_URL=https://your-backend-domain.com/api
+NODE_ENV=production
+FRONTEND_URL=https://pressly.duckdns.org
 ```
 
-Build the frontend:
+Production secrets and connection strings are stored in the EC2 environment configuration, not in the Git repository.
+
+### Deployment Commands
+
+From the application directory on EC2:
 
 ```bash
-npm run build
+docker compose -f docker-compose.ec2.yml up -d --build
 ```
 
-Deploy the generated `dist` directory using a static hosting provider.
+Check container status:
 
-### PostgreSQL Deployment
+```bash
+docker compose -f docker-compose.ec2.yml ps
+```
 
-- Provision a production PostgreSQL database.
-- Configure the backend with the production database connection details.
-- Apply `database/schema.sql` to a new empty database.
-- Use secure database credentials.
-- Avoid exposing the database publicly unless required and properly secured.
+View service logs:
 
-### Redis Deployment
+```bash
+docker compose -f docker-compose.ec2.yml logs --tail=50
+```
 
-- Provision a production Redis instance.
-- Configure `REDIS_URL` with the provider's connection URL.
-- Ensure the backend can securely connect to Redis.
+Restart services:
 
-### Production Security
+```bash
+docker compose -f docker-compose.ec2.yml restart
+```
 
-- Use HTTPS for both frontend and backend.
-- Configure secure authentication cookies.
-- Ensure CORS allows only the deployed frontend origin.
-- Use strong, randomly generated JWT secrets.
-- Keep credentials out of GitHub.
-- Use appropriate database access permissions.
-- Verify refresh-token and logout behavior in the deployed environment.
+Stop the application:
+
+```bash
+docker compose -f docker-compose.ec2.yml down
+```
+
+Do not use `docker compose down -v` unless you intentionally want to remove the associated Docker volumes, including persistent Redis data.
 
 ---
 
-## 12. Troubleshooting
+## 12. CI/CD and Automation
+
+### Current Deployment Workflow
+
+The application is currently deployed manually to AWS EC2 using Docker Compose.
+
+The current process involves:
+
+1. Updating the application code.
+2. Building Docker images.
+3. Connecting to the EC2 instance.
+4. Pulling or updating the source code.
+5. Rebuilding and restarting the Docker services.
+
+### GitHub Actions
+
+Automated GitHub Actions CI checks and continuous deployment are planned improvements. They are not currently configured as an automated deployment pipeline.
+
+Potential future CI checks include:
+
+- Installing frontend dependencies.
+- Running ESLint.
+- Building the frontend.
+- Installing backend dependencies.
+- Running backend syntax checks and automated tests.
+- Building Docker images to validate container configurations.
+
+A future CD pipeline could automate deployment to AWS EC2 after successful CI checks.
+
+---
+
+## 13. Security Considerations
+
+- Passwords are hashed using bcrypt.
+- JWT secrets and database credentials remain private.
+- Refresh tokens are handled using HTTP-only cookies.
+- Access tokens are short-lived.
+- Redis maintains refresh-session information.
+- Protected backend routes enforce role-based authorization.
+- Vendor operations are restricted to publications owned by the authenticated vendor.
+- Apartment subscription operations enforce apartment-level access restrictions.
+- Duplicate active subscriptions are prevented.
+- Archived publications cannot be newly subscribed to.
+- Backend and Redis services are not directly exposed to the public internet in the EC2 deployment.
+- HTTPS is configured through Caddy and Let's Encrypt.
+- Environment files containing secrets are excluded from version control.
+
+Never commit:
+
+- `backend/.env`
+- Database passwords or connection strings
+- JWT secrets
+- Private API keys
+- Cloud credentials
+- Private SSH keys
+
+Only environment-variable templates such as `.env.example` should be committed.
+
+---
+
+## 14. Troubleshooting
 
 ### Backend cannot connect to PostgreSQL
 
 Check that:
 
-- PostgreSQL is running.
+- PostgreSQL is running and reachable.
 - The database exists.
-- `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_NAME`, and `DB_PORT` are correct.
+- Database connection variables are correct.
 - The database schema has been applied.
-
-Check database connectivity:
-
-```bash
-psql -d apartment_tracker
-```
 
 ### Backend cannot connect to Redis
 
@@ -619,15 +616,15 @@ Check that:
 
 - Redis is running.
 - `REDIS_URL` is correct.
-- The Redis server is reachable.
+- The Redis service is reachable.
 
-Test Redis connectivity:
+For local Redis:
 
 ```bash
 redis-cli ping
 ```
 
-A successful response should be:
+A successful response is:
 
 ```text
 PONG
@@ -638,66 +635,36 @@ PONG
 Check that:
 
 - The backend is running.
-- The backend is listening on the expected port.
-- `VITE_API_BASE_URL` points to the correct backend API URL.
-- `FRONTEND_URL` matches the frontend origin.
-- The frontend has been restarted after changing its environment variables.
+- The API base URL is correct.
+- The frontend has been rebuilt after changing build-time environment variables.
+- The Nginx reverse-proxy configuration is correct.
 
-### Port already in use
+### Docker services are not running
 
-If a port is already occupied, identify the process using it and stop that process or configure the application to use another available port.
-
-### Dependencies are missing
-
-Run the following from the relevant application directory:
+Check:
 
 ```bash
-npm install
+docker compose -f docker-compose.ec2.yml ps
+```
+
+Inspect logs:
+
+```bash
+docker compose -f docker-compose.ec2.yml logs --tail=100
 ```
 
 ### Database tables are missing
 
-Verify that the schema was applied:
-
-```bash
-psql -d apartment_tracker -c "\dt"
-```
-
-If the database is newly created and empty, apply:
+For a new, empty local database:
 
 ```bash
 psql -d apartment_tracker -f database/schema.sql
 ```
 
-Do not apply the baseline schema over an existing populated database without first reviewing its state and planning the database changes.
+Do not apply the baseline schema over an existing populated database without reviewing its state first.
 
 ---
 
-## 13. Security Considerations
-
-- Passwords are hashed using bcrypt before being stored.
-- JWT secrets and database credentials must remain private.
-- Refresh tokens are handled through HTTP-only cookies.
-- Protected backend routes enforce role-based authorization.
-- Vendor operations are restricted to publications owned by the authenticated vendor.
-- Apartment subscription operations enforce apartment-level access restrictions.
-- Duplicate active subscriptions are prevented.
-- Archived publications cannot be newly subscribed to.
-- Environment files containing secrets are excluded from version control.
-
-Never commit:
-
-- `backend/.env`
-- `frontend/.env` if it contains local configuration
-- Database passwords
-- JWT secrets
-- Production connection strings
-- Private API keys
-
-Only the `.env.example` templates should be committed.
-
----
-
-## License
+## 15. License
 
 This project is maintained as a personal portfolio project.

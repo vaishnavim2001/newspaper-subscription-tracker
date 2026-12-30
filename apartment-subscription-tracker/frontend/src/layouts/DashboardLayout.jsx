@@ -40,7 +40,7 @@ export default function DashboardLayout({ role, children }) {
   return (
     <div className="dashboard">
       <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
-        <div className="brand"><div className="brand-mark"><Icon name="newspaper" /></div><div><strong>Apartment</strong><span>Subscription Tracker</span></div></div>
+        <div className="brand"><div className="brand-mark"><Icon name="newspaper" /></div><div><strong>Pressly</strong><span>Subscriptions</span></div></div>
         <nav className="side-nav" aria-label="Primary navigation">
           {links.map(([label, to, icon]) => (
             <NavLink key={to} to={to} end={to === "/admin" || to === "/resident" || to === "/vendor"} onClick={() => setOpen(false)}>
