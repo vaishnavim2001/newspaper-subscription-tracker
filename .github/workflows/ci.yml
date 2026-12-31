@@ -1,5 +1,5 @@
 
-name: Pressly CI
+name: Pressly CI/CD
 
 on:
   push:
@@ -9,15 +9,16 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   frontend:
     name: Frontend lint and build
     runs-on: ubuntu-latest
-
     defaults:
       run:
         working-directory: apartment-subscription-tracker/frontend
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,11 +42,9 @@ jobs:
   backend:
     name: Backend syntax check
     runs-on: ubuntu-latest
-
     defaults:
       run:
         working-directory: apartment-subscription-tracker/backend
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -62,3 +61,81 @@ jobs:
 
       - name: Check backend syntax
         run: node --check server.js
+
+  deploy:
+    name: Deploy to AWS EC2
+    runs-on: ubuntu-latest
+    needs:
+      - frontend
+      - backend
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    concurrency:
+      group: pressly-production-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-2
+
+      - name: Send deployment command to EC2
+        id: deploy
+        env:
+          INSTANCE_ID: i-0cc5a3ef427b871a5
+        run: |
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Pressly GitHub Actions deployment" \
+            --parameters '{"commands":["set -e","sudo -u ec2-user git -C /home/ec2-user/newspaper-subscription-tracker/apartment-subscription-tracker fetch origin","sudo -u ec2-user git -C /home/ec2-user/newspaper-subscription-tracker/apartment-subscription-tracker merge --ff-only origin/main","cd /home/ec2-user/newspaper-subscription-tracker/apartment-subscription-tracker","docker compose -f docker-compose.ec2.yml build frontend backend","docker compose -f docker-compose.ec2.yml up -d --no-deps frontend backend","docker compose -f docker-compose.ec2.yml ps"]}' \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+          echo "SSM deployment command: $COMMAND_ID"
+
+      - name: Wait for deployment and check result
+        env:
+          INSTANCE_ID: i-0cc5a3ef427b871a5
+          COMMAND_ID: ${{ steps.deploy.outputs.command_id }}
+        run: |
+          for attempt in $(seq 1 180); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || true)
+
+            echo "Deployment status: $STATUS"
+
+            case "$STATUS" in
+              Success)
+                echo "Deployment completed successfully."
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$INSTANCE_ID" \
+                  --query "StandardOutputContent" \
+                  --output text
+                exit 0
+                ;;
+
+              Failed|Cancelled|TimedOut|Cancelling)
+                echo "Deployment failed."
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$INSTANCE_ID" \
+                  --query "StandardErrorContent" \
+                  --output text
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          echo "Deployment monitoring timed out."
+          exit 1
